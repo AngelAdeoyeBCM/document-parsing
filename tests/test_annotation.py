@@ -181,3 +181,52 @@ def test_docling_eval_cli_gives_docling_parse_back_load_page(make_pdf, monkeypat
     )._backend
     page = backend.load_page(1)  # 0-based
     assert 'second page' in ' '.join(cell.text for cell in page.get_segmented_page().textline_cells)
+
+
+def test_upload_creates_the_missing_tasks_with_their_corrected_annotations(tmp_path: Path, monkeypatch) -> None:
+    import sys
+    import types
+
+    from annotation.cvat import _task_folders, upload
+
+    monkeypatch.setitem(
+        sys.modules, 'cvat_sdk', types.SimpleNamespace(models=types.SimpleNamespace(TaskWriteRequest=dict))
+    )
+    tasks = tmp_path / 'cvat' / 'cvat_tasks'
+    for number, task in enumerate(('task_00', 'task_01', 'task_02', 'task_03')):
+        (tasks / task).mkdir(parents=True)
+        names = [f'doc_{"abcd"[number]}_page_00000{page}.png' for page in (2, 1)]
+        for name in names:
+            (tasks / task / name).touch()
+        pages = ''.join(f'<image id="{9 - page}" name="{name}"/>' for page, name in enumerate(names))
+        (tasks / f'{task}_corrected.xml').write_text(f'<annotations>{pages}</annotations>')
+    created: list[dict] = []
+
+    def create_from_data(**call: object) -> None:  # the merged annotations live only as long as the call
+        pages = ElementTree.parse(str(call['annotation_path'])).getroot().iter('image')
+        created.append(call | {'pages': [(page.get('id'), page.get('name')) for page in pages]})
+
+    existing = [
+        types.SimpleNamespace(name='task_00', project_id=7),
+        types.SimpleNamespace(name='task_01', project_id=8),  # another project's
+    ]
+    client = types.SimpleNamespace(
+        tasks=types.SimpleNamespace(list=lambda: existing, create_from_data=create_from_data)
+    )
+    assert upload(tmp_path / 'cvat', client, 7, per_task=2) == ['task_01-task_02', 'task_03']  # task_00 is there
+    first = created[0]
+    assert first['spec'] == {'name': 'task_01-task_02', 'project_id': 7, 'segment_size': 2}  # a job per folder
+    names = ['doc_b_page_000001.png', 'doc_b_page_000002.png', 'doc_c_page_000001.png', 'doc_c_page_000002.png']
+    assert [Path(image).name for image in first['resources']] == names
+    assert first['pages'] == [(str(index), name) for index, name in enumerate(names)]  # numbered as CVAT will
+    assert first['annotation_format'] == 'CVAT 1.1'
+
+    existing.append(types.SimpleNamespace(name='task_01-task_02', project_id=7))
+    created.clear()
+    assert upload(tmp_path / 'cvat', client, 7, per_task=2) == ['task_03']  # run again: task_01-task_02 is there
+    (tasks / 'task_03_corrected.xml').unlink()
+    with pytest.raises(FileNotFoundError, match='annotation correct'):
+        upload(tmp_path / 'cvat', client, 7, per_task=2)
+    (tasks / 'task_100').mkdir()  # sorts after task_10 and before task_11, as the upload groups folders by name
+    (tasks / 'task_10').mkdir()
+    assert [folder.name for folder in _task_folders(tmp_path / 'cvat')][-2:] == ['task_10', 'task_100']

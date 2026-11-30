@@ -8,8 +8,11 @@ import logging
 import os
 import subprocess
 import sys
+import tempfile
 import zipfile
+from collections.abc import Collection, Iterator
 from pathlib import Path
+from typing import Any
 from xml.etree import ElementTree
 
 from .workspace import Workspace
@@ -76,6 +79,82 @@ def collect(workspace: Workspace) -> Path:
         'create-gt', '--benchmark', 'CVAT', '--dataset-source', workspace.cvat, '--output-dir', workspace.gold
     )
     return _expect_parquet(workspace.gold / 'gt_dataset' / 'test')
+
+
+def upload(cvat: Path, client: Any, project_id: int, only: Collection[str] = (), per_task: int = 1) -> list[str]:
+    """Create CVAT tasks in the project from the ``cvat_tasks/task_XX`` folders: their page images, with
+    ``task_XX_corrected.xml`` imported as the annotations. ``client`` is a logged-in ``cvat_sdk`` client.
+
+    ``per_task`` folders go into each CVAT task, for an account that limits the number of tasks. Folders go in name
+    order (task_10, task_100, task_101, task_102, task_11, ...) and a task is named after its first and last, e.g.
+    ``task_00-task_31``. Its pages are in file-name order, so each document's pages stay together, in jobs of a
+    folder's size; ``collect`` matches exported pages to their folder by name. Tasks the project already has (by
+    name) are skipped, so an interrupted upload can run again with the same ``per_task``. Returns the names of the
+    tasks created.
+    """
+    from cvat_sdk import models
+
+    have = {task.name for task in client.tasks.list() if task.project_id == project_id}
+    folders = [path for path in _task_folders(cvat) if path.name not in have and (not only or path.name in only)]
+    tasks = [(name, group, images) for name, group, images in _cvat_tasks(folders, per_task) if name not in have]
+    for folder in (folder for _, group, _ in tasks for folder in group):
+        if not folder.with_name(f'{folder.name}_corrected.xml').is_file():
+            raise FileNotFoundError(f'no {folder.name}_corrected.xml; run `annotation correct` first')
+    created = []
+    for name, group, images in tasks:
+        logger.info('uploading %s (%d pages)', name, len(images))
+        with tempfile.TemporaryDirectory() as scratch:
+            annotations = Path(scratch) / f'{name}.xml'
+            _merge_annotations(group, [image.name for image in images], annotations)
+            client.tasks.create_from_data(
+                spec=models.TaskWriteRequest(
+                    name=name, project_id=project_id, segment_size=max(len(list(f.iterdir())) for f in group)
+                ),
+                resources=[str(image) for image in images],
+                data_params={'image_quality': 95, 'sorting_method': 'lexicographical'},  # pages in order, legible
+                annotation_path=str(annotations),
+                annotation_format='CVAT 1.1',
+            )
+        created.append(name)
+    return created
+
+
+def frames(cvat: Path, per_task: int = 1) -> dict[str, tuple[str, str, int]]:
+    """Where ``annotation upload --per-task`` puts each page: image name -> (CVAT task, folder, frame number)."""
+    return {
+        image.name: (name, image.parent.name, frame)
+        for name, _, images in _cvat_tasks(_task_folders(cvat), per_task)
+        for frame, image in enumerate(images)
+    }
+
+
+def _task_folders(cvat: Path) -> list[Path]:
+    """The ``cvat_tasks/task_XX`` folders, in name order: the order ``upload`` groups them in."""
+    return sorted(path for path in (cvat / 'cvat_tasks').glob('task_*') if path.is_dir())
+
+
+def _cvat_tasks(folders: list[Path], per_task: int) -> Iterator[tuple[str, list[Path], list[Path]]]:
+    """Each CVAT task the folders make, ``per_task`` at a time: its name, its folders, its pages in frame order."""
+    for start in range(0, len(folders), per_task):
+        group = folders[start : start + per_task]
+        name = group[0].name if len(group) == 1 else f'{group[0].name}-{group[-1].name}'
+        yield (
+            name,
+            group,
+            sorted((image for folder in group for image in folder.iterdir()), key=lambda image: image.name),
+        )
+
+
+def _merge_annotations(folders: list[Path], names: list[str], path: Path) -> None:
+    """One CVAT XML of the folders' corrected annotations, each page numbered by its place in ``names``."""
+    frame = {name: index for index, name in enumerate(names)}
+    root = ElementTree.Element('annotations')
+    for folder in folders:
+        for image in ElementTree.parse(folder.with_name(f'{folder.name}_corrected.xml')).getroot().iter('image'):
+            image.set('id', str(frame[image.get('name', '')]))
+            root.append(image)
+    root[:] = sorted(root, key=lambda image: int(image.get('id', 0)))
+    ElementTree.ElementTree(root).write(path, encoding='utf-8', xml_declaration=True)
 
 
 def place_exports(cvat: Path, zips: Path) -> list[str]:

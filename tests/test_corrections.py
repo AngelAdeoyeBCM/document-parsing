@@ -17,6 +17,7 @@ from annotation.corrections import (
     mark_signatures,
     missing_captions,
     relabel,
+    todo_list,
     trim_containers,
 )
 
@@ -322,3 +323,25 @@ def test_a_chart_with_text_gets_a_text_box_inside_it_that_stays_off_the_reading_
     assert page.boxes[2].rect == (60, 110, 690, 390)
     assert '0 5 10 2020 2021' not in _reading_order(page)
     assert set(_links(page, 'to_caption')) == {('chart', 'Figure 1: Payrolls'), ('image chart', 'Figure 2: Prices')}
+
+
+def test_the_todo_list_names_the_cvat_task_and_frame_of_each_item(tmp_path) -> None:
+    from annotation.cvat import frames
+
+    tasks = tmp_path / 'cvat_tasks'
+    for folder, images in (
+        ('task_00', ['doc_bb_page_000001.png', 'doc_bb_page_000002.png']),
+        ('task_01', ['doc_aa_page_000001.png']),
+    ):
+        (tasks / folder).mkdir(parents=True)
+        for image in images:
+            (tasks / folder / image).touch()
+    where = frames(tmp_path, per_task=2)  # one CVAT task, its pages in file-name order
+    assert where['doc_aa_page_000001.png'] == ('task_00-task_01', 'task_01', 0)
+    assert where['doc_bb_page_000002.png'] == ('task_00-task_01', 'task_00', 2)
+    todo = [('doc_bb_page_000002.png', 'check the picture'), ('doc_bb', 'figure 3 not found'), ('doc_zz', 'gone')]
+    assert todo_list(todo, where).splitlines() == [
+        'task_00-task_01  frames 1-2  (task_00, doc_bb): figure 3 not found',
+        'task_00-task_01  frame 2  (task_00, doc_bb page 2): check the picture',
+        'doc_zz: gone',
+    ]

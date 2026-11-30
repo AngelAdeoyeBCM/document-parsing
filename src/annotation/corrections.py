@@ -39,6 +39,8 @@ from typing import Any
 from xml.etree import ElementTree
 from xml.etree.ElementTree import Element
 
+from .cvat import frames
+
 logger = logging.getLogger(__name__)
 
 KIND = r'(?i:(figure|fig\.|exhibit|chart|table|graph))'
@@ -159,8 +161,12 @@ class TextPage:
         ]
 
 
-def correct(cvat: Path) -> Counter[str]:
-    """Write ``task_XX_corrected.xml`` beside each task's pre-annotations; returns how many of each correction."""
+def correct(cvat: Path, per_task: int = 1) -> Counter[str]:
+    """Write ``task_XX_corrected.xml`` beside each task's pre-annotations; returns how many of each correction.
+
+    The to-do list says where each item is in CVAT: the task and frame number, for tasks uploaded with
+    ``annotation upload --per-task per_task``.
+    """
     import pypdfium2 as pdfium
 
     tasks: list[tuple[Path, ElementTree.ElementTree, list[Page]]] = []
@@ -191,7 +197,7 @@ def correct(cvat: Path) -> Counter[str]:
         counts += relabel(page)
         counts += drop_cell_boxes(page)
         counts += mark_signatures(page)
-    todo = []
+    todo: list[tuple[str, str]] = []  # (page image name, or 'doc_<hash>' for a whole document; what to do)
     for doc, kind, number in missing_captions(pages):
         word = r'(?i:fig(?:ure|\.))' if kind == 'figure' else f'(?i:{kind})'
         wanted = re.compile(rf'\b{word}\s*{number}{AFTER_NUMBER}')
@@ -200,7 +206,7 @@ def correct(cvat: Path) -> Counter[str]:
             counts['caption cut out of a chart or table'] += 1
         else:
             counts['skipped figure number not found'] += 1
-            todo.append(f'doc_{doc}: {kind} {number} not found; check whether it is in the document')
+            todo.append((f'doc_{doc}', f'{kind} {number} not found; check whether it is in the document'))
     for page in pages:
         while cut_out(page, SOURCE, 'footnote', text_pages[page.name]):
             counts['footnote cut out of a chart or table'] += 1
@@ -212,21 +218,49 @@ def correct(cvat: Path) -> Counter[str]:
         for box in page.boxes:
             rect = tuple(round(x) for x in box.rect)
             if rect in seen:  # e.g. Docling's table and picture of one chart: no point reaches only one of them
-                todo.append(f'{page.name}: {seen[rect]} and {box.label} share one box; delete the wrong one')
+                todo.append((page.name, f'{seen[rect]} and {box.label} share one box; delete the wrong one'))
                 counts['duplicate box left to correct by hand'] += 1
             seen[rect] = box.label
     for xml, _, task_pages in tasks:
         for page in task_pages:
             for flag in classify_pictures(page, xml.parent / xml.name.split('_preannotate')[0] / page.name):
-                todo.append(flag)
+                todo.append((page.name, flag))
                 counts['body picture marked OTHER, to check'] += 1
             counts += add_reading_order(page)
     for xml, tree, _ in tasks:
         tree.write(
             xml.with_name(xml.name.replace('_preannotate', '_corrected')), encoding='utf-8', xml_declaration=True
         )
-    (cvat / 'corrections_todo.txt').write_text(''.join(f'{line}\n' for line in todo), encoding='utf-8')
+    (cvat / 'corrections_todo.txt').write_text(todo_list(todo, frames(cvat, per_task)), encoding='utf-8')
     return counts
+
+
+def todo_list(todo: list[tuple[str, str]], where: dict[str, tuple[str, str, int]]) -> str:
+    """The to-do list, in CVAT order: each item's CVAT task, frame (or a document's frames), folder and page.
+
+    ``where`` is ``annotation.cvat.frames``: page image name -> (CVAT task, folder, frame number).
+    """
+    tasks = list(dict.fromkeys(task for task, _, _ in where.values()))
+    lines = []
+    for name, what in todo:
+        if name in where:  # a page
+            task, folder, frame = where[name]
+            doc, page = _source(name)
+            text = f'{task}  frame {frame}  ({folder}, doc_{doc[:8]} page {page}): {what}'
+            lines.append((tasks.index(task), frame, text))
+            continue
+        emitted = False
+        for task in tasks:  # a document: its frames in each task that holds some of its pages
+            found = [(f, folder) for page, (t, folder, f) in where.items() if t == task and page.startswith(f'{name}_')]
+            if found:
+                first, last = min(found)[0], max(found)[0]
+                folders = ', '.join(sorted({folder for _, folder in found}))
+                text = f'{task}  frames {first}-{last}  ({folders}, {name[:12]}): {what}'
+                lines.append((tasks.index(task), first, text))
+                emitted = True
+        if not emitted:
+            lines.append((len(tasks), 0, f'{name}: {what}'))
+    return ''.join(f'{line}\n' for *_, line in sorted(lines, key=lambda line: line[:2]))
 
 
 def relabel(page: Page) -> Counter[str]:
@@ -437,7 +471,7 @@ def classify_pictures(page: Page, image_file: Path | None = None) -> list[str]:
             if kind == 'OTHER':
                 why = 'small: a logo, icon or photo?' if tiny else 'mostly not white: a photo, map or banner?'
                 where = f'({round(x0)},{round(y0)})-({round(x1)},{round(y1)})'
-                flags.append(f'{page.name}: body picture at {where} marked OTHER, {why} Set LOGO or CHART if it is one')
+                flags.append(f'body picture at {where} marked OTHER, {why} Set LOGO or CHART if it is one')
         found = box.element.find("attribute[@name='type']")
         if found is None:
             found = ElementTree.SubElement(box.element, 'attribute', name='type')

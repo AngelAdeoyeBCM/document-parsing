@@ -4,10 +4,10 @@
    data/annotation (pdfs/<hash_id>.pdf, documents.json, manifest.txt for the parse runs)
 1. annotation prepare [dataset]   docling-eval parquet, Docling's pre-annotations, CVAT tasks
    annotation correct [dataset]   the pre-annotations corrected by rule, as task_XX_corrected.xml
-2. In CVAT: create a project with <dataset>/cvat/cvat_description.json as raw labels, create one task per
-   <dataset>/cvat/cvat_tasks/task_XX/ image folder, upload task_XX_corrected.xml as its annotations,
-   correct boxes, labels and the reading-order line, then export each task's annotations as a zip into
-   <dataset>/cvat/cvat_annotations/zips/
+2. In CVAT: create a project with <dataset>/cvat/cvat_description.json as raw labels, then
+   annotation upload [dataset] --host <url> --project <id>   one task per cvat_tasks/task_XX/ image folder, with
+   task_XX_corrected.xml as its annotations; correct boxes, labels, links and the reading-order line, then export
+   each task's annotations as a zip into <dataset>/cvat/cvat_annotations/zips/
 3. annotation collect [dataset]   the ground-truth parquet that `evaluation score` reads
 
 Annotate on a rolling basis: export each task once it is fully corrected and collect again. ``annotation tasks``
@@ -17,12 +17,14 @@ says which split each task's documents are in, so the screening documents can be
 from __future__ import annotations
 
 import argparse
+import getpass
 import logging
+import os
 from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
-from .cvat import collect, prepare
+from .cvat import collect, prepare, upload
 from .workspace import Workspace
 
 logger = logging.getLogger(__name__)
@@ -55,7 +57,24 @@ def _arguments() -> argparse.ArgumentParser:
         'correct', help="correct Docling's pre-annotations by rule, into cvat_tasks/task_XX_corrected.xml"
     )
     correcting.add_argument('dataset', type=Path, nargs='?', default=DEFAULT_WORKSPACE)
+    correcting.add_argument(
+        '--per-task', type=int, default=1, help='as given to `upload`, so the to-do list names CVAT tasks and frames'
+    )
     correcting.set_defaults(handler=_correct)
+
+    uploading = commands.add_parser(
+        'upload', help='create the CVAT tasks in a project: page images with the corrected pre-annotations'
+    )
+    uploading.add_argument('dataset', type=Path, nargs='?', default=DEFAULT_WORKSPACE)
+    uploading.add_argument('--host', required=True, help='the CVAT server, e.g. https://app.cvat.ai')
+    uploading.add_argument('--project', type=int, required=True, help='the project id, from its URL in CVAT')
+    uploading.add_argument('--org', help="the organization's short name, if the project belongs to one")
+    uploading.add_argument('--user', help='CVAT user name; else the access token in CVAT_ACCESS_TOKEN')
+    uploading.add_argument('--tasks', nargs='*', default=(), help='only these tasks, e.g. task_00 task_01')
+    uploading.add_argument(
+        '--per-task', type=int, default=1, help='task folders per CVAT task, for an account that limits tasks'
+    )
+    uploading.set_defaults(handler=_upload)
 
     collecting = commands.add_parser('collect', help='turn the CVAT exports into the ground-truth parquet')
     collecting.add_argument('dataset', type=Path, nargs='?', default=DEFAULT_WORKSPACE)
@@ -81,11 +100,30 @@ def _correct(args: argparse.Namespace) -> int:
     from .corrections import correct
 
     cvat = Workspace(args.dataset).cvat
-    for change, count in sorted(correct(cvat).items()):
+    for change, count in sorted(correct(cvat, args.per_task).items()):
         logger.info('%6d  %s', count, change)
     logger.info(
         'upload cvat_tasks/task_XX_corrected.xml to CVAT; what is left to do by hand: %s', cvat / 'corrections_todo.txt'
     )
+    return 0
+
+
+def _upload(args: argparse.Namespace) -> int:
+    try:
+        from cvat_sdk import make_client
+    except ImportError:
+        raise SystemExit('cvat-sdk is not installed: uv run --with cvat-sdk==2.84.0 python -m annotation upload ...')
+    if args.user:
+        client = make_client(args.host, credentials=(args.user, getpass.getpass(f'CVAT password for {args.user}: ')))
+    elif token := os.environ.get('CVAT_ACCESS_TOKEN'):
+        client = make_client(args.host, access_token=token)
+    else:
+        raise SystemExit('pass --user, or set CVAT_ACCESS_TOKEN to an access token made in CVAT')
+    with client:
+        if args.org:
+            client.organization_slug = args.org
+        created = upload(Workspace(args.dataset).cvat, client, args.project, args.tasks, args.per_task)
+    logger.info('created %d tasks in project %d: %s', len(created), args.project, ', '.join(created) or 'none')
     return 0
 
 
@@ -100,7 +138,7 @@ def _tasks(args: argparse.Namespace) -> int:
 
     workspace = Workspace(args.dataset)
     source_of = {document['truncated_hash']: hash_id for hash_id, document in workspace.documents().items()}
-    for task in sorted(workspace.cvat.glob('cvat_tasks/task_*')):
+    for task in sorted(path for path in workspace.cvat.glob('cvat_tasks/task_*') if path.is_dir()):
         pages = Counter(source_of.get(image.name.split('_')[1]) for image in task.glob('doc_*_page_*'))
         splits = '+'.join(sorted({split(hash_id) if hash_id else 'unknown' for hash_id in pages}))
         print(f'{task.name}  {splits:<14}  {sum(pages.values()):>3} pages from {len(pages)} documents')

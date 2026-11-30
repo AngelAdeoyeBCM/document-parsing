@@ -232,7 +232,16 @@ It runs anywhere the `cvat/` folder is, in about a minute, and makes these corre
 
 `cvat/corrections_todo.txt` lists what the rules could not fix: figure numbers whose caption was not found, places
 where two boxes are identical (usually a table and a picture of the same chart, so one must be deleted), and body
-pictures marked `OTHER` that may in fact be charts or logos.
+pictures marked `OTHER` that may in fact be charts or logos. Each line starts with where to find it in CVAT, in
+task and frame order, for example:
+
+```
+task_32-task_66  frame 412  (task_40, doc_88fed040 page 6): body picture at (...) marked OTHER, ...
+task_00-task_31  frames 90-136  (task_05, task_06, task_07, doc_10781475): figure 1 not found; ...
+```
+
+Run `annotation correct --per-task <n>` with the same `<n>` as the upload (below), so that the task names and
+frame numbers match the tasks in CVAT.
 
 ### Annotate the screening documents first
 
@@ -253,9 +262,26 @@ task_01  holdout+screen   20 pages from 4 documents
 1. Create a project and paste the contents of `cvat/cvat_description.json` as its raw labels (once). Use the file
    as `annotation prepare` leaves it: it adds the `page_header` and `page_footer` labels the pre-annotations use,
    which docling-eval's own file leaves out.
-2. For each task: create a task from the images in `cvat/cvat_tasks/task_XX/`, then upload
-   `cvat/cvat_tasks/task_XX_corrected.xml` as its annotations (CVAT for images 1.1 format). Uploading replaces the
-   task's annotations, so do it before correcting anything by hand.
+2. Create the tasks, all at once, from the machine that has the `cvat/` folder:
+
+   ```bash
+   export CVAT_ACCESS_TOKEN=...   # an access token made in CVAT, under your user's settings
+   uv run --with cvat-sdk==2.84.0 python -m annotation upload --host https://app.cvat.ai --project <id>
+   ```
+
+   This creates one task per `cvat/cvat_tasks/task_XX/` image folder in the project (its id is in the project's
+   URL), with `task_XX_corrected.xml` imported as its annotations. Tasks the project already has are skipped, so
+   run it again if it stops partway. `--tasks task_00 task_01` uploads only those tasks, and `--org <short name>`
+   is for a project that belongs to an organization. An account that limits the number of tasks (app.cvat.ai's
+   free plan does) takes `--per-task 35`, which puts 35 folders in each CVAT task. Folders are grouped in name order,
+   so `task_100` to `task_102` come after `task_10`. Each CVAT task is named after its first and last folder
+   (`task_00-task_31`). Its pages are in file-name order, which keeps each document's pages together, and it is
+   split into 20-page jobs. To run the upload again, use the same `--per-task`. With a CVAT password rather than a
+   GitHub or Google login, `--user <name>` asks for the password instead of using a token.
+
+   To do it by hand instead: create a task from the images in `cvat/cvat_tasks/task_XX/`, then upload
+   `task_XX_corrected.xml` as its annotations (CVAT 1.1 format). Uploading replaces a task's annotations, so do it
+   before correcting anything by hand.
 3. Correct the boxes, labels, links and the reading-order line. Draw every shape as a **Shape**, not a Track:
    - **The reading-order line** must pass through every box on the page, headers and footers included. Each page
      needs exactly one, or `collect` skips the whole document. Fix its order where Docling's is wrong.
