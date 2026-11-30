@@ -1,0 +1,12 @@
+name: e2_egret_large_9ce5e6
+input:
+  directory: storage
+  manifest: data/annotation/manifest.txt
+output: outputs/stage_1_1/e2_egret_large_9ce5e6
+parser:
+  name: docling
+  options:
+    layout_model: layout_egret_large
+    do_ocr: false
+    images_scale: 1.0
+    picture_images: false

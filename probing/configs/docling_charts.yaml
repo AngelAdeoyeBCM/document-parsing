@@ -2,7 +2,7 @@ name: docling_charts
 input:
   directory: storage
   manifest: data/sample.txt
-output: outputs/docling_charts
+output: probing/outputs/docling_charts
 triage:
   keep_first: 1
   min_share: 0.3

@@ -1,0 +1,13 @@
+name: e1_pypdfium2_9fcc88
+input:
+  directory: storage
+  manifest: data/annotation/manifest.txt
+output: outputs/stage_1_1/e1_pypdfium2_9fcc88
+parser:
+  name: docling
+  options:
+    layout_model: layout_heron_default
+    do_ocr: false
+    images_scale: 1.0
+    picture_images: false
+    backend: pypdfium2

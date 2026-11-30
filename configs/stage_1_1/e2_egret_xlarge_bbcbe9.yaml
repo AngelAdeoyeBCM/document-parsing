@@ -1,0 +1,12 @@
+name: e2_egret_xlarge_bbcbe9
+input:
+  directory: storage
+  manifest: data/annotation/manifest.txt
+output: outputs/stage_1_1/e2_egret_xlarge_bbcbe9
+parser:
+  name: docling
+  options:
+    layout_model: layout_egret_xlarge
+    do_ocr: false
+    images_scale: 1.0
+    picture_images: false

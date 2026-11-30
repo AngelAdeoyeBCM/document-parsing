@@ -2,7 +2,7 @@ name: docling_vlm
 input:
   directory: storage
   manifest: data/sample.txt
-output: outputs/docling_vlm
+output: probing/outputs/docling_vlm
 triage:
   keep_first: 1
   min_share: 0.3
