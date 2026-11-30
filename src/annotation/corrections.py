@@ -62,7 +62,6 @@ SIGNATURE_GAP, SIGNATURE_SIDE = 0.06, 0.10  # how far apart its boxes may be: do
 SIGNATURE_REACH = 0.15  # how far left of its contact lines it may reach, as a share of the width
 CHART_NUMBERS = 3  # the fewest numbers (axis ticks, dates) in its text for a picture to count as a chart
 CHART_WHITE, SMALL_PICTURE = 0.4, 0.006  # else: the least white share, and the area share below which it is tiny
-CHART_TEXT_INSET = 10.0  # pixels between a chart's edge and the box of its text: room to point at the chart itself
 COLUMN_RATIO = 0.6  # side-by-side columns this close in width are read one after the other, else band by band
 CUT_SLACK = 2.0  # pixels two boxes may overlap and still be cut apart
 AXIS_TOKEN = re.compile(r"[-+(]?[$€£]?[\d.,]+[%)a-z]*|[A-Za-z]{3}[-'’ ]?\d{2,4}|[QH][1-4]|[-–—]")
@@ -113,7 +112,6 @@ class Page:
     boxes: list[Box]  # in Docling's order
     signature: set[int] = field(default_factory=set)  # ids of the boxes of an author or contact block
     linked: dict[int, Box] = field(default_factory=dict)  # a caption's or footnote's id -> its chart or table
-    chart_text: set[int] = field(default_factory=set)  # ids of the boxes holding a chart's own text
 
     @property
     def name(self) -> str:
@@ -212,7 +210,6 @@ def correct(cvat: Path, per_task: int = 1) -> Counter[str]:
             counts['footnote cut out of a chart or table'] += 1
         counts += trim_containers(page)
         counts += absorb_axis_labels(page)
-        counts += add_chart_text(page, text_pages[page.name])  # before linking: links must point at the chart itself
         counts += link(page)
         seen: dict[tuple[int, ...], str] = {}
         for box in page.boxes:
@@ -420,33 +417,6 @@ def mark_signatures(page: Page) -> Counter[str]:
     return counts
 
 
-def add_chart_text(page: Page, text_page: TextPage) -> Counter[str]:
-    """Box the text inside each chart with text in the PDF: one ``text`` box just inside the chart's edge, which the
-    gold reads all the chart's text lines into, as the chart's text (axis labels, legend, data labels). Docling's
-    pre-annotations box none of it, so without this the gold holds no chart text to measure leaks of it against.
-    The box stays off the reading-order line; it is nested in the chart, so layout F1 and the body text skip it."""
-    counts: Counter[str] = Counter()
-    tables = [box for box in page.boxes if box.label == 'table']
-    for chart in [box for box in page.boxes if box.label == 'picture' and box.layer == 'BODY']:
-        x0, y0, x1, y1 = chart.rect
-        if min(x1 - x0, y1 - y0) <= 3 * CHART_TEXT_INSET or any(
-            _inside(chart, table) or table.rect == chart.rect for table in tables
-        ):
-            continue  # too small to box inside, or a chart in a table (or a duplicate of one): left as it is
-        inner = (x0 + CHART_TEXT_INSET, y0 + CHART_TEXT_INSET, x1 - CHART_TEXT_INSET, y1 - CHART_TEXT_INSET)
-        found = text_page.text_in(inner)
-        if not found:
-            continue  # a chart that is an image: no text to box
-        text = Box(ElementTree.Element('box', {**chart.element.attrib, 'label': 'text'}), found)
-        text.rect = inner
-        text.layer = 'BODY'
-        page.image.insert(list(page.image).index(chart.element) + 1, text.element)
-        page.boxes.insert(page.boxes.index(chart) + 1, text)
-        page.chart_text.add(id(text))
-        counts['text box inside a chart added'] += 1
-    return counts
-
-
 def classify_pictures(page: Page, image_file: Path | None = None) -> list[str]:
     """Set each picture's type: LOGO in the furniture, CHART in the body. A body picture counts as a chart when its
     text has axis numbers, or, as many charts are images without a text layer, when it is not tiny and mostly white
@@ -486,7 +456,7 @@ def add_reading_order(page: Page) -> Counter[str]:
     in another (a logo in a table, say) is read right after it, in Docling's order."""
     if len(page.boxes) < 2:
         return Counter()  # docling-cvat-tools needs no line for a single element
-    boxes = [box for box in page.boxes if id(box) not in page.chart_text]  # a chart's text stays off the line
+    boxes = page.boxes
     nested = {id(box): parent for box in boxes for parent in boxes if box is not parent and _inside(box, parent)}
     top = [box for box in boxes if id(box) not in nested]
     units = {id(box): Unit([box]) for box in top if id(box) not in page.linked}  # a chart with its captions and notes
@@ -501,7 +471,7 @@ def add_reading_order(page: Page) -> Counter[str]:
     footer = [unit for unit in furniture if unit not in header]
     body = [unit for unit in units.values() if unit.layer != 'FURNITURE']
     order = []
-    for unit in [*_xy_order(header), *_xy_order(body), *_xy_order(signature), *_xy_order(footer)]:
+    for unit in [*_xy_order(header), *_xy_order(body), *_xy_order(signature), *_xy_order(footer, columns_first=True)]:
         for box in sorted(unit.members, key=lambda box: box.rect[1]):  # captions, chart, notes: top to bottom
             order += [box, *(child for child in boxes if nested.get(id(child)) is box)]
     order += [box for box in boxes if box not in order]  # a box nested in a nested box
@@ -528,12 +498,13 @@ class Unit:
         return self.members[0].layer
 
 
-def _xy_order(units: list[Unit]) -> list[Unit]:
+def _xy_order(units: list[Unit], columns_first: bool = False) -> list[Unit]:
     """Reading order by recursive cuts along the white space between units.
 
     Figures alone (each with a numbered caption) are read in the order of their numbers, row by row in a grid.
     Columns of similar width are read one after the other; otherwise the region is cut into horizontal bands first,
-    so a narrow side column of notes is read band by band beside the main text.
+    so a narrow side column of notes is read band by band beside the main text. ``columns_first`` reads any columns
+    left to right before cutting into bands, whatever their widths: for a page footer.
     """
     if len(units) <= 1:
         return units
@@ -541,8 +512,8 @@ def _xy_order(units: list[Unit]) -> list[Unit]:
     if None not in numbers:
         return [unit for _, unit in sorted(zip(numbers, units, strict=True), key=lambda pair: pair[0])]
     columns = _split(units, vertical=True)
-    if _alike(columns):
-        return [unit for column in _by_caption(columns) for unit in _xy_order(column)]
+    if _alike(columns) or (columns_first and len(columns) > 1):
+        return [unit for column in _by_caption(columns) for unit in _xy_order(column, columns_first)]
     bands: list[list[Unit]] = []
     for band in _split(units, vertical=False):  # join bands whose columns line up: one run of columns
         if bands and _alike(_split(bands[-1] + band, vertical=True), len(_split(band, vertical=True))):
@@ -550,9 +521,9 @@ def _xy_order(units: list[Unit]) -> list[Unit]:
         else:
             bands.append(band)
     if len(bands) > 1:
-        return [unit for band in bands for unit in _xy_order(band)]
+        return [unit for band in bands for unit in _xy_order(band, columns_first)]
     if len(columns) > 1:
-        return [unit for column in _by_caption(columns) for unit in _xy_order(column)]
+        return [unit for column in _by_caption(columns) for unit in _xy_order(column, columns_first)]
     return sorted(units, key=lambda unit: (unit.rect[1], unit.rect[0]))
 
 
@@ -672,7 +643,12 @@ def _point_on(page: Page, box: Box) -> tuple[float, float]:
     steps = [(3, 3)] + [(i, j) for i in range(1, 6) for j in range(1, 6)]  # the centre, then a 5 x 5 grid
     grid = [(x0 + (x1 - x0) * i / 6, y0 + (y1 - y0) * j / 6) for i, j in steps]
     middle = ((x0 + x1) / 2, (y0 + y1) / 2)
-    edges = [(x0 + 2, middle[1]), (middle[0], y0 + 2), (x1 - 2, middle[1]), (middle[0], y1 - 2)]  # round a chart's text
+    edges = [
+        (x0 + 2, middle[1]),
+        (middle[0], y0 + 2),
+        (x1 - 2, middle[1]),
+        (middle[0], y1 - 2),
+    ]  # round a box over its middle
     for point in grid + edges:
         if min((other for other in page.boxes if _reaches(other, point)), key=_area) is box:
             return point

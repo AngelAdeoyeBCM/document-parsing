@@ -85,9 +85,9 @@ def upload(cvat: Path, client: Any, project_id: int, only: Collection[str] = (),
     """Create CVAT tasks in the project from the ``cvat_tasks/task_XX`` folders: their page images, with
     ``task_XX_corrected.xml`` imported as the annotations. ``client`` is a logged-in ``cvat_sdk`` client.
 
-    ``per_task`` folders go into each CVAT task, for an account that limits the number of tasks. Folders go in name
-    order (task_10, task_100, task_101, task_102, task_11, ...) and a task is named after its first and last, e.g.
-    ``task_00-task_31``. Its pages are in file-name order, so each document's pages stay together, in jobs of a
+    ``per_task`` folders go into each CVAT task, for an account that limits the number of tasks. Folders go in
+    number order (task_99, task_100, ...) and a task is named after its first and last, e.g. ``task_00-task_34``.
+    Its pages are in file-name order, so each document's pages stay together, in jobs of a
     folder's size; ``collect`` matches exported pages to their folder by name. Tasks the project already has (by
     name) are skipped, so an interrupted upload can run again with the same ``per_task``. Returns the names of the
     tasks created.
@@ -129,8 +129,11 @@ def frames(cvat: Path, per_task: int = 1) -> dict[str, tuple[str, str, int]]:
 
 
 def _task_folders(cvat: Path) -> list[Path]:
-    """The ``cvat_tasks/task_XX`` folders, in name order: the order ``upload`` groups them in."""
-    return sorted(path for path in (cvat / 'cvat_tasks').glob('task_*') if path.is_dir())
+    """The ``cvat_tasks/task_XX`` folders in number order (task_99 before task_100): the order ``upload`` groups them in."""
+    folders = [path for path in (cvat / 'cvat_tasks').glob('task_*') if path.is_dir()]
+    return sorted(
+        folders, key=lambda path: (int(n) if (n := path.name.removeprefix('task_')).isdigit() else -1, path.name)
+    )
 
 
 def _cvat_tasks(folders: list[Path], per_task: int) -> Iterator[tuple[str, list[Path], list[Path]]]:

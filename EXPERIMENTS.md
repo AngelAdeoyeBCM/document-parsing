@@ -200,10 +200,11 @@ It runs anywhere the `cvat/` folder is, in about a minute, and makes these corre
   - **Tables:** box the table only. The gold table holds all the text inside its box, as one cell read from the
     PDF. Text boxes Docling drew inside a table (its cells) are deleted. A box inside a table counts in layout F1
     as text that no parser boxes, so do not box cells or rows by hand either.
-  - **Charts:** each chart whose PDF has text inside it gets one `text` box just inside its edge. This holds the
-    chart's own text in the gold: axis labels, legend, data labels. Leave this box as it is. It is nested in the
-    chart, so layout F1 and the body text skip it, and it stays off the reading-order line. A chart that is an
-    image has no text to box, and parsers without OCR extract none from it either.
+  - **Charts and other pictures:** box the picture only. When the gold is loaded for scoring, each picture is given
+    the PDF's text inside its box that no other gold box holds: a chart's axis labels, legend and data labels. This
+    always follows the picture's box as corrected in CVAT. Being nested in the picture, that text stays out of
+    layout F1 and the body text. A chart that is an image has no text, and parsers without OCR extract none from it
+    either.
 - **Captions.** Lines starting `Figure 3:`, `Exhibit 3.`, `Figure 3 Title` and the like are labelled `caption`.
   Where a document's figure numbering skips a number, the caption is usually inside the chart's box. It is cut out
   of the top or bottom edge of the chart into its own caption box. A subtitle between a caption and its chart (units,
@@ -236,8 +237,8 @@ pictures marked `OTHER` that may in fact be charts or logos. Each line starts wi
 task and frame order, for example:
 
 ```
-task_32-task_66  frame 412  (task_40, doc_88fed040 page 6): body picture at (...) marked OTHER, ...
-task_00-task_31  frames 90-136  (task_05, task_06, task_07, doc_10781475): figure 1 not found; ...
+task_35-task_69  frame 412  (task_40, doc_88fed040 page 6): body picture at (...) marked OTHER, ...
+task_00-task_34  frames 90-136  (task_05, task_06, task_07, doc_10781475): figure 1 not found; ...
 ```
 
 Run `annotation correct --per-task <n>` with the same `<n>` as the upload (below), so that the task names and
@@ -273,9 +274,8 @@ task_01  holdout+screen   20 pages from 4 documents
    URL), with `task_XX_corrected.xml` imported as its annotations. Tasks the project already has are skipped, so
    run it again if it stops partway. `--tasks task_00 task_01` uploads only those tasks, and `--org <short name>`
    is for a project that belongs to an organization. An account that limits the number of tasks (app.cvat.ai's
-   free plan does) takes `--per-task 35`, which puts 35 folders in each CVAT task. Folders are grouped in name order,
-   so `task_100` to `task_102` come after `task_10`. Each CVAT task is named after its first and last folder
-   (`task_00-task_31`). Its pages are in file-name order, which keeps each document's pages together, and it is
+   free plan does) takes `--per-task 35`, which puts 35 folders in each CVAT task, in number order. Each CVAT task is
+   named after its first and last folder (`task_00-task_34`, `task_35-task_69`, `task_70-task_102`). Its pages are in file-name order, which keeps each document's pages together, and it is
    split into 20-page jobs. To run the upload again, use the same `--per-task`. With a CVAT password rather than a
    GitHub or Google login, `--user <name>` asks for the password instead of using a token.
 

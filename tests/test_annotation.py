@@ -227,6 +227,34 @@ def test_upload_creates_the_missing_tasks_with_their_corrected_annotations(tmp_p
     (tasks / 'task_03_corrected.xml').unlink()
     with pytest.raises(FileNotFoundError, match='annotation correct'):
         upload(tmp_path / 'cvat', client, 7, per_task=2)
-    (tasks / 'task_100').mkdir()  # sorts after task_10 and before task_11, as the upload groups folders by name
-    (tasks / 'task_10').mkdir()
-    assert [folder.name for folder in _task_folders(tmp_path / 'cvat')][-2:] == ['task_10', 'task_100']
+    for folder in ('task_100', 'task_10', 'task_11'):
+        (tasks / folder).mkdir()
+    in_order = [folder.name for folder in _task_folders(tmp_path / 'cvat')]
+    assert in_order[-3:] == ['task_10', 'task_11', 'task_100']  # by number, not by name
+
+
+def test_gold_pictures_get_the_pdf_text_inside_them_that_no_other_item_holds(make_pdf) -> None:
+    from docling_core.types.doc import CoordOrigin
+
+    from annotation.gold import add_picture_text
+    from parsing.core import serialize_elements
+
+    pdf = make_pdf('chart.pdf', [['0 5 10 2020 2021', 'Source: Haver']])  # two lines, from 720 points up
+    document = DoclingDocument(name='chart')
+    document.add_page(page_no=1, size=Size(width=1224, height=1584))  # the gold's pages are at twice the PDF's size
+
+    def box(top: float, bottom: float) -> ProvenanceItem:
+        bbox = BoundingBox(l=100, t=top, r=1000, b=bottom, coord_origin=CoordOrigin.BOTTOMLEFT)
+        return ProvenanceItem(page_no=1, bbox=bbox, charspan=(0, 0))
+
+    picture = document.add_picture(prov=box(1470, 1380))  # both lines
+    document.add_text(label=DocItemLabel.FOOTNOTE, text='Source: Haver', prov=box(1432, 1380), parent=picture)
+    assert add_picture_text(document, pdf) == 1
+    children = [child.resolve(document) for child in picture.children]
+    assert [(child.label.value, child.text) for child in children] == [
+        ('footnote', 'Source: Haver'),
+        ('text', '0 5 10 2020 2021'),  # the footnote's line is the footnote's, not the chart's
+    ]
+    assert serialize_elements(document)['picture_text'] == {1: '0 5 10 2020 2021'}
+    assert 1 not in serialize(document, 'body')  # nested in the picture: not body text
+    assert add_picture_text(document, pdf) == 0  # once only

@@ -8,7 +8,6 @@ from annotation.corrections import (
     Page,
     TextPage,
     absorb_axis_labels,
-    add_chart_text,
     add_reading_order,
     classify_pictures,
     cut_out,
@@ -296,35 +295,6 @@ def test_a_grid_of_figures_is_read_in_caption_order() -> None:
     assert _reading_order(page)[::2] == [f'Figure {n}: chart {n}' for n in (1, 2, 3, 4)]
 
 
-class _TextLayer:
-    """A stand-in for pypdfium2's text page: text only inside the given rectangles (PDF points, y upwards)."""
-
-    def __init__(self, *areas: tuple[float, float, float, float, str]) -> None:
-        self.areas = areas
-
-    def get_text_bounded(self, left: float, bottom: float, right: float, top: float) -> str:
-        found = [t for x0, y0, x1, y1, t in self.areas if left <= x0 and x1 <= right and bottom <= y0 and y1 <= top]
-        return ' '.join(found)
-
-
-def test_a_chart_with_text_gets_a_text_box_inside_it_that_stays_off_the_reading_order() -> None:
-    page = _page(
-        ('caption', (50, 80, 700, 95), 'Figure 1: Payrolls'),
-        ('picture', (50, 100, 700, 400), 'chart'),
-        ('caption', (50, 480, 700, 495), 'Figure 2: Prices'),
-        ('picture', (50, 500, 700, 800), 'image chart'),  # an image: no text layer inside it
-    )
-    # page height 1000 at 1 pixel per point: the axis labels sit inside the first chart only
-    text_page = TextPage(_TextLayer((100, 650, 300, 660, '0 5 10 2020 2021')), HEIGHT, 1, 1)
-    add_chart_text(page, text_page)
-    link(page)
-    add_reading_order(page)
-    assert [(box.label, box.text) for box in page.boxes][2] == ('text', '0 5 10 2020 2021')
-    assert page.boxes[2].rect == (60, 110, 690, 390)
-    assert '0 5 10 2020 2021' not in _reading_order(page)
-    assert set(_links(page, 'to_caption')) == {('chart', 'Figure 1: Payrolls'), ('image chart', 'Figure 2: Prices')}
-
-
 def test_the_todo_list_names_the_cvat_task_and_frame_of_each_item(tmp_path) -> None:
     from annotation.cvat import frames
 
@@ -345,3 +315,14 @@ def test_the_todo_list_names_the_cvat_task_and_frame_of_each_item(tmp_path) -> N
         'task_00-task_01  frame 2  (task_00, doc_bb page 2): check the picture',
         'doc_zz: gone',
     ]
+
+
+def test_the_footer_is_read_left_to_right() -> None:
+    page = _page(
+        ('text', (50, 100, 700, 800), 'body'),
+        ('page_footer', (650, 940, 700, 955), 'page 3'),  # higher than the date, and narrow
+        ('page_footer', (50, 960, 400, 975), '17 September 2026'),
+    )
+    relabel(page)
+    add_reading_order(page)
+    assert _reading_order(page) == ['body', '17 September 2026', 'page 3']
