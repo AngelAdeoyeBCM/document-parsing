@@ -70,6 +70,16 @@ def test_prepare_needs_a_dataset_and_runs_docling_eval_in_order(tmp_path: Path, 
             if key in calls[-1] and not (key == 'PlainFiles' and calls[-1][0] == 'create-eval'):
                 directory.mkdir(parents=True, exist_ok=True)
                 (directory / 'shard_000000_000000.parquet').touch()
+        if calls[-1][0] == 'create-cvat':  # docling-eval's label set: a default CVAT rejects, a label left out
+            (workspace.cvat / 'cvat_tasks').mkdir(parents=True)
+            picture_type = {'name': 'type', 'input_type': 'select', 'values': ['CHART', 'OTHER'], 'default_value': 'main'}
+            text = {'name': 'text', 'attributes': [{'name': 'content_layer', 'input_type': 'select', 'values': ['BODY'], 'default_value': 'BODY'}]}
+            (workspace.cvat / 'cvat_description.json').write_text(
+                json.dumps([{'name': 'picture', 'attributes': [picture_type]}, text])
+            )
+            (workspace.cvat / 'cvat_tasks' / 'task_00_preannotate.xml').write_text(
+                '<annotations><image><box label="text"/><box label="page_header"/></image></annotations>'
+            )
 
     monkeypatch.setattr(cvat_module, '_docling_eval', fake_docling_eval)
     with pytest.raises(FileNotFoundError, match='pipeline dataset'):
@@ -83,6 +93,9 @@ def test_prepare_needs_a_dataset_and_runs_docling_eval_in_order(tmp_path: Path, 
     assert calls[0][calls[0].index('--dataset-source') + 1] == str(workspace.pdfs)  # the flat folder of PDFs
     assert calls[2][calls[2].index('--gt-dir') + 1] == str(outputs['Docling'])  # the folder holding the parquet
     assert calls[2][-2:] == ['--sliding-window', '1']
+    labels = json.loads((workspace.cvat / 'cvat_description.json').read_text())
+    assert labels[0]['attributes'][0]['default_value'] == 'OTHER'  # one of its values, so CVAT accepts it
+    assert labels[2]['name'] == 'page_header' and labels[2]['attributes'] == labels[1]['attributes']  # as 'text' has
 
     with pytest.raises(FileNotFoundError, match='zips'):
         collect(workspace)
