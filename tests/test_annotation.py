@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import zipfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 from docling_core.types.doc import BoundingBox, DocItemLabel, DoclingDocument, ProvenanceItem, Size
@@ -110,9 +112,19 @@ def test_prepare_needs_a_dataset_and_runs_docling_eval_in_order(tmp_path: Path, 
     with pytest.raises(FileNotFoundError, match='zips'):
         collect(workspace)
     workspace.zips.mkdir(parents=True)
-    (workspace.zips / 'task_00.zip').touch()
+    for task, page in (('task_00', 1), ('task_01', 2)):
+        (workspace.cvat / 'cvat_tasks' / task).mkdir(parents=True)
+        (workspace.cvat / 'cvat_tasks' / task / f'doc_ab_page_00000{page}.png').touch()
+    export = '<annotations><image name="{}/doc_ab_page_00000{}.png"><box label="{}"/></image></annotations>'
+    with zipfile.ZipFile(workspace.zips / 'project.zip', 'w') as files:  # one export holding both tasks' pages
+        files.writestr('annotations.xml', export.format('images', 1, 'text') + '')
+        files.writestr('more/annotations.xml', export.format('images', 2, 'table'))
     assert collect(workspace) == outputs['CVAT']
     assert calls[-1][:3] == ['create-gt', '--benchmark', 'CVAT']
+    written = sorted(path.name for path in (workspace.cvat / 'cvat_tasks').glob('*_set_A.xml'))
+    assert written == ['task_00_set_A.xml', 'task_01_set_A.xml']  # where docling-eval reads the gold from
+    page = ElementTree.parse(workspace.cvat / 'cvat_tasks' / 'task_01_set_A.xml').getroot().find('image')
+    assert (page.get('name'), page.find('box').get('label')) == ('doc_ab_page_000002.png', 'table')
 
 
 def test_load_gold_is_keyed_by_the_source_hash_and_keeps_its_page_numbers(tmp_path: Path) -> None:

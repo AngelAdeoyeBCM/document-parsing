@@ -250,7 +250,9 @@ task_01  holdout+screen   20 pages from 4 documents
 
 ### In CVAT
 
-1. Create a project and paste the contents of `cvat/cvat_description.json` as its raw labels (once).
+1. Create a project and paste the contents of `cvat/cvat_description.json` as its raw labels (once). Use the file
+   as `annotation prepare` leaves it: it adds the `page_header` and `page_footer` labels the pre-annotations use,
+   which docling-eval's own file leaves out.
 2. For each task: create a task from the images in `cvat/cvat_tasks/task_XX/`, then upload
    `cvat/cvat_tasks/task_XX_corrected.xml` as its annotations (CVAT for images 1.1 format). Uploading replaces the
    task's annotations, so do it before correcting anything by hand.
@@ -266,8 +268,10 @@ task_01  holdout+screen   20 pages from 4 documents
    - **Titles** can be labelled `title`. Docling itself never outputs `title` (it relabels titles as section
      headers), so layout F1 counts both as `section_header`.
 4. **Export a task only once it is fully corrected.** Any box left uncorrected in an export counts as gold.
-   Export the task's annotations as **CVAT for images 1.1** and save the zip in
-   `data/annotation/cvat/cvat_annotations/zips/`.
+   Export the task's annotations as **CVAT for images 1.1** (annotations only, no images) and save the zip in
+   `data/annotation/cvat/cvat_annotations/zips/` on the Linux machine. Any zip name works, and so does one export of
+   the whole project. Each page is matched to its task by its image name, and a page exported twice keeps its latest
+   export.
 
 ### Collect the gold (after each batch of exports, on Linux)
 
@@ -275,8 +279,10 @@ task_01  holdout+screen   20 pages from 4 documents
 uv run python -m annotation collect
 ```
 
-This rebuilds `data/annotation/gold/` from every zip so far. Then run `experiments log` (section 6): it notices the
-gold has changed and scores every run again, so all rows are always compared against the same gold.
+This rebuilds `data/annotation/gold/` from every zip so far. docling-eval builds the gold from
+`cvat/cvat_tasks/task_XX_set_A.xml` files, not from the zips, so `collect` first writes one of those per exported
+task. Then run `experiments log` (section 6): it notices the gold has changed and scores every run again, so all rows
+are always compared against the same gold.
 
 > Check the first partial collect: confirm that `annotation collect` succeeds when only some tasks have been
 > exported, and that the log reports gold for only the documents you exported.

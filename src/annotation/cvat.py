@@ -8,6 +8,7 @@ import logging
 import os
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -69,10 +70,46 @@ def collect(workspace: Workspace) -> Path:
     """Turn the CVAT exports in ``cvat/cvat_annotations/zips`` into the ground-truth parquet; returns its folder."""
     if not any(workspace.zips.glob('*.zip')):
         raise FileNotFoundError(f'no CVAT export in {workspace.zips}; export the annotations as a zip and put it there')
+    tasks = place_exports(workspace.cvat, workspace.zips)
+    logger.info('exported annotations of %d tasks: %s', len(tasks), ', '.join(tasks))
     _docling_eval(
         'create-gt', '--benchmark', 'CVAT', '--dataset-source', workspace.cvat, '--output-dir', workspace.gold
     )
     return _expect_parquet(workspace.gold / 'gt_dataset' / 'test')
+
+
+def place_exports(cvat: Path, zips: Path) -> list[str]:
+    """Write each task's exported pages to ``cvat_tasks/task_XX_set_A.xml``; returns the tasks written.
+
+    docling-eval 1.4.2 builds the gold from those files, not from the export zips it is given. Each exported page
+    goes to the task whose image folder holds it, whether a zip is one task's export or the whole project's; a page
+    exported more than once keeps its latest export.
+    """
+    task_of = {
+        image.name: task.name
+        for task in (cvat / 'cvat_tasks').glob('task_*')
+        if task.is_dir()
+        for image in task.iterdir()
+    }
+    pages: dict[str, dict[str, ElementTree.Element]] = {}
+    for archive in sorted(zips.glob('*.zip'), key=lambda path: path.stat().st_mtime):  # oldest first: the latest wins
+        with zipfile.ZipFile(archive) as files:
+            for name in (name for name in files.namelist() if name.endswith('.xml')):
+                for image in ElementTree.fromstring(files.read(name)).iter('image'):
+                    file_name = Path(image.get('name', '')).name
+                    if file_name not in task_of:
+                        raise ValueError(f'{archive.name}: page {file_name!r} is in no task of {cvat / "cvat_tasks"}')
+                    image.set('name', file_name)
+                    pages.setdefault(task_of[file_name], {})[file_name] = image
+    for stale in (cvat / 'cvat_tasks').glob('task_*_set_A.xml'):
+        stale.unlink()
+    for task, images in sorted(pages.items()):
+        root = ElementTree.Element('annotations')
+        root.extend(images[name] for name in sorted(images))
+        ElementTree.ElementTree(root).write(
+            cvat / 'cvat_tasks' / f'{task}_set_A.xml', encoding='utf-8', xml_declaration=True
+        )
+    return sorted(pages)
 
 
 def _docling_eval(*args: object, gpu: str | None = None) -> None:
