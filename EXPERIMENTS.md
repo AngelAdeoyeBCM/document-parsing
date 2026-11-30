@@ -103,6 +103,9 @@ Two compatibility fixes keep docling-eval in the same environment as the parser
   needs no longer has. Only two docling-eval evaluators we never run use them, so `annotation` starts docling-eval
   with those modules stubbed.
 
+`annotation` also gives Docling's PDF backend back the `load_page` method that docling-cvat-tools (which `collect`
+uses to build the gold) still calls. Without it, `collect` fails on every document.
+
 `annotation` also starts docling-eval with Docling's OCR switched off. docling-eval's Docling provider turns OCR on
 and has no option for it, but the pre-annotations should match B0, which has OCR off.
 
@@ -178,6 +181,59 @@ Pre-annotation runs on one GPU only, so passing several numbers does not make it
 To prepare again, for example after changing the dataset, first delete `data/annotation/docling_eval/eval_dataset/`
 and `data/annotation/cvat/`. Move any exports in `cvat/cvat_annotations/zips/` somewhere safe before you do.
 
+### Correct the pre-annotations by rule
+
+```bash
+uv run python -m annotation correct
+```
+
+This writes `cvat_tasks/task_XX_corrected.xml` beside each `task_XX_preannotate.xml`, which it leaves as it was.
+It runs anywhere the `cvat/` folder is, in about a minute, and makes these corrections
+([corrections.py](src/annotation/corrections.py) has the exact rules):
+
+- **Furniture.** These go to the `FURNITURE` layer: page headers and footers, pictures wholly in the top 12% or
+  bottom 10% of the page (logos), and author and contact blocks. An author block is the short, narrow boxes around
+  an e-mail address or phone number, usually in a side column: names, job titles, the desk, a small logo. Their
+  names are labelled `text`, not `section_header`. Everything else is `BODY`.
+- **Text inside tables and charts.** The gold needs it, to measure table and chart text leaking into the body
+  (`layout.leak_from.table` and `.picture`, `body.leak_excluded`, `body.separation`), but it gets there differently:
+  - **Tables:** box the table only. The gold table holds all the text inside its box, as one cell read from the
+    PDF. Text boxes Docling drew inside a table (its cells) are deleted. A box inside a table counts in layout F1
+    as text that no parser boxes, so do not box cells or rows by hand either.
+  - **Charts:** each chart whose PDF has text inside it gets one `text` box just inside its edge. This holds the
+    chart's own text in the gold: axis labels, legend, data labels. Leave this box as it is. It is nested in the
+    chart, so layout F1 and the body text skip it, and it stays off the reading-order line. A chart that is an
+    image has no text to box, and parsers without OCR extract none from it either.
+- **Captions.** Lines starting `Figure 3:`, `Exhibit 3.`, `Figure 3 Title` and the like are labelled `caption`.
+  Where a document's figure numbering skips a number, the caption is usually inside the chart's box. It is cut out
+  of the top or bottom edge of the chart into its own caption box. A subtitle between a caption and its chart (units,
+  `Change in payrolls, SA, 000's`) is labelled `caption` as well, so that it stays out of the body text.
+- **Footnotes.** Lines starting `Source:` are labelled `footnote`. So are lines directly under a chart or table that
+  start with `Note:`, `*` or `©`, or that contain `Source:`, together with any short unmarked lines between them and
+  the chart (`Dashed line indicates consensus`). A `Source:` line inside the bottom of a chart's box is cut out into
+  its own footnote box.
+- **Keys and axis labels.** A key, legend or subtitle inside the chart's box is part of the picture and is left
+  alone. A row of axis labels that Docling boxed separately, just under the chart, is merged into the chart's box.
+- **Links.** A chart overlapping a caption or footnote along its edge is trimmed off it. Each caption is then linked
+  to the chart or table just below it (or, failing that, just above it). Each footnote is linked to the chart or
+  table it hangs under.
+- **Picture types.** Each picture's `type` is set: `LOGO` in the furniture, and `CHART` in the body. A body
+  picture with no axis numbers in its text that is also tiny or mostly not white (a photo, flag, icon or banner) is
+  set to `OTHER` and listed to check.
+- **Reading order.** Each page gets a reading-order line through every box. docling-eval skips any document with a
+  page that lacks one, so without it `collect` would produce no gold at all. The line reads page headers first, then
+  the body, then author blocks, then page footers. In the body:
+  - columns of similar width are read one after the other, left column first;
+  - a narrow side column of notes is read beside the text it sits next to, each note straight after its paragraph;
+  - a chart or table is read together with its captions and footnotes, and figures side by side (or in a grid) are
+    read in the order of their numbers.
+
+  Check the line on every page you annotate. `body.order_gap` is only as good as these lines.
+
+`cvat/corrections_todo.txt` lists what the rules could not fix: figure numbers whose caption was not found, places
+where two boxes are identical (usually a table and a picture of the same chart, so one must be deleted), and body
+pictures marked `OTHER` that may in fact be charts or logos.
+
 ### Annotate the screening documents first
 
 E1 to E5 only use the screening documents, so annotate those first and the held-out ones last:
@@ -196,8 +252,13 @@ task_01  holdout+screen   20 pages from 4 documents
 
 1. Create a project and paste the contents of `cvat/cvat_description.json` as its raw labels (once).
 2. For each task: create a task from the images in `cvat/cvat_tasks/task_XX/`, then upload
-   `cvat/cvat_tasks/task_XX_preannotate.xml` as its annotations (CVAT for images 1.1 format).
-3. Correct the boxes, labels and the reading-order line:
+   `cvat/cvat_tasks/task_XX_corrected.xml` as its annotations (CVAT for images 1.1 format). Uploading replaces the
+   task's annotations, so do it before correcting anything by hand.
+3. Correct the boxes, labels, links and the reading-order line. Draw every shape as a **Shape**, not a Track:
+   - **The reading-order line** must pass through every box on the page, headers and footers included. Each page
+     needs exactly one, or `collect` skips the whole document. Fix its order where Docling's is wrong.
+   - **Caption and footnote links** (`to_caption`, `to_footnote`) run from the chart or table to the caption or
+     footnote. Check that each one joins the right pair.
    - **Correct every box,** not only the obvious errors. The pre-annotations come from Docling's default layout
      model, so any box left as it was favours that model in E2.
    - **Draw text boxes tight to the text.** Docling shrinks each text box to its lines, and boxes are matched at

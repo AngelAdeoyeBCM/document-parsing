@@ -3,8 +3,9 @@
 0. pipeline dataset --directory <corpus> --database <inventory> --number N   sample and truncate the PDFs into
    data/annotation (pdfs/<hash_id>.pdf, documents.json, manifest.txt for the parse runs)
 1. annotation prepare [dataset]   docling-eval parquet, Docling's pre-annotations, CVAT tasks
+   annotation correct [dataset]   the pre-annotations corrected by rule, as task_XX_corrected.xml
 2. In CVAT: create a project with <dataset>/cvat/cvat_description.json as raw labels, create one task per
-   <dataset>/cvat/cvat_tasks/task_XX/ image folder, upload task_XX_preannotate.xml as its annotations,
+   <dataset>/cvat/cvat_tasks/task_XX/ image folder, upload task_XX_corrected.xml as its annotations,
    correct boxes, labels and the reading-order line, then export each task's annotations as a zip into
    <dataset>/cvat/cvat_annotations/zips/
 3. annotation collect [dataset]   the ground-truth parquet that `evaluation score` reads
@@ -50,6 +51,12 @@ def _arguments() -> argparse.ArgumentParser:
     )
     preparing.set_defaults(handler=_prepare)
 
+    correcting = commands.add_parser(
+        'correct', help="correct Docling's pre-annotations by rule, into cvat_tasks/task_XX_corrected.xml"
+    )
+    correcting.add_argument('dataset', type=Path, nargs='?', default=DEFAULT_WORKSPACE)
+    correcting.set_defaults(handler=_correct)
+
     collecting = commands.add_parser('collect', help='turn the CVAT exports into the ground-truth parquet')
     collecting.add_argument('dataset', type=Path, nargs='?', default=DEFAULT_WORKSPACE)
     collecting.set_defaults(handler=_collect)
@@ -67,6 +74,18 @@ def _prepare(args: argparse.Namespace) -> int:
     gpu = args.gpu or next((str(index) for index in free_gpus(0)), None)  # None if nvidia-smi sees none
     prepare(workspace, gpu)
     logger.info('CVAT tasks are in %s; see `annotation --help` for the steps in CVAT', workspace.cvat)
+    return 0
+
+
+def _correct(args: argparse.Namespace) -> int:
+    from .corrections import correct
+
+    cvat = Workspace(args.dataset).cvat
+    for change, count in sorted(correct(cvat).items()):
+        logger.info('%6d  %s', count, change)
+    logger.info(
+        'upload cvat_tasks/task_XX_corrected.xml to CVAT; what is left to do by hand: %s', cvat / 'corrections_todo.txt'
+    )
     return 0
 
 

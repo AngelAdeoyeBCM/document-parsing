@@ -9,6 +9,10 @@ fails only when it is used.
 docling-eval's Docling provider runs OCR, but the pre-annotations must match B0 (``do_ocr=False``): every sampled
 document has an embedded text layer. docling-eval has no option for it, so OCR is switched off where Docling's PDF
 pipeline is built.
+
+docling-cvat-tools, which turns CVAT annotations into the gold (create-gt --benchmark CVAT), reads each page with the
+PDF backend's ``load_page``, but Docling 2.153's threaded docling-parse backend only offers ``iter_pages`` and fails
+every document. ``load_page`` is given back: the document's pages are parsed once, in order, and kept.
 """
 
 from __future__ import annotations
@@ -54,9 +58,23 @@ def _disable_ocr() -> None:
     StandardPdfPipeline.__init__ = no_ocr_init  # type: ignore[method-assign]
 
 
+def _allow_load_page() -> None:
+    from docling.backend.docling_parse_backend import ThreadedDoclingParseDocumentBackend
+
+    def load_page(self: ThreadedDoclingParseDocumentBackend, page_no: int) -> Any:
+        pages = self.__dict__.setdefault('_pages', None)
+        if pages is None:
+            pages = self.__dict__['_pages'] = list(self.iter_pages())
+            pages.sort(key=lambda page: page.page_no)
+        return pages[page_no]  # 0-based, as load_page has always been
+
+    ThreadedDoclingParseDocumentBackend.load_page = load_page  # type: ignore[method-assign,assignment]
+
+
 if __name__ == '__main__':
     _stub_removed_modules()
     _disable_ocr()
+    _allow_load_page()
     from docling_eval.cli.main import app
 
     sys.argv[0] = 'docling-eval'

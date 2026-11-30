@@ -72,8 +72,18 @@ def test_prepare_needs_a_dataset_and_runs_docling_eval_in_order(tmp_path: Path, 
                 (directory / 'shard_000000_000000.parquet').touch()
         if calls[-1][0] == 'create-cvat':  # docling-eval's label set: a default CVAT rejects, a label left out
             (workspace.cvat / 'cvat_tasks').mkdir(parents=True)
-            picture_type = {'name': 'type', 'input_type': 'select', 'values': ['CHART', 'OTHER'], 'default_value': 'main'}
-            text = {'name': 'text', 'attributes': [{'name': 'content_layer', 'input_type': 'select', 'values': ['BODY'], 'default_value': 'BODY'}]}
+            picture_type = {
+                'name': 'type',
+                'input_type': 'select',
+                'values': ['CHART', 'OTHER'],
+                'default_value': 'main',
+            }
+            text = {
+                'name': 'text',
+                'attributes': [
+                    {'name': 'content_layer', 'input_type': 'select', 'values': ['BODY'], 'default_value': 'BODY'}
+                ],
+            }
             (workspace.cvat / 'cvat_description.json').write_text(
                 json.dumps([{'name': 'picture', 'attributes': [picture_type]}, text])
             )
@@ -142,3 +152,20 @@ def test_load_gold_is_keyed_by_the_source_hash_and_keeps_its_page_numbers(tmp_pa
     workspace.documents_file.write_text(json.dumps(_documents(pages=[1, 3, 4])))  # not the leading pages
     with pytest.raises(ValueError, match='not the leading pages'):
         load_gold(workspace)
+
+
+def test_docling_eval_cli_gives_docling_parse_back_load_page(make_pdf, monkeypatch) -> None:
+    from docling.backend.docling_parse_backend import ThreadedDoclingParseDocumentBackend
+    from docling.datamodel.base_models import InputFormat
+    from docling.datamodel.document import InputDocument
+
+    from annotation.docling_eval_cli import _allow_load_page
+
+    monkeypatch.setattr(ThreadedDoclingParseDocumentBackend, 'load_page', ThreadedDoclingParseDocumentBackend.load_page)
+    _allow_load_page()  # docling-cvat-tools reads pages by number; the threaded backend only iterates them
+    pdf = make_pdf('two.pdf', [['first page'], ['second page']])
+    backend = InputDocument(
+        path_or_stream=pdf, format=InputFormat.PDF, backend=ThreadedDoclingParseDocumentBackend
+    )._backend
+    page = backend.load_page(1)  # 0-based
+    assert 'second page' in ' '.join(cell.text for cell in page.get_segmented_page().textline_cells)
