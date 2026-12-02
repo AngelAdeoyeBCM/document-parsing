@@ -152,7 +152,8 @@ the old sample).
 
 **Screening and held-out documents.** Each document is assigned to a split by its content hash: about 80% for
 **screen** (E0 to E5) and about 20% for **holdout** (E6 only). The split is fixed, so it never depends on which
-documents have been annotated.
+documents have been annotated. The holdout is the highest ~20% of hashes, and the CVAT tasks are built in hash order,
+so the first tasks are screening documents and the last ~20% can wait for E6.
 
 ## 4. Annotate, on a rolling basis
 

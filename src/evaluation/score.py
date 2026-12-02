@@ -32,7 +32,9 @@ from pipeline import RunManifest
 from .metrics import CONFUSION_GROUPS, dropped_text_rate, garble_rate, gold_metrics, label_confusions, layout_f1
 
 EVALUATION_DIR = 'evaluation'
-HOLDOUT_SHARE = 0.2  # documents held out of screening (E1-E7) until validation (E8)
+# Documents held out of screening (E0-E5) until validation (E6): the top of the hash range, so the CVAT tasks, built
+# in hash order, start with screening documents.
+HOLDOUT_SHARE = 0.2
 DEFAULT_SERIALIZATIONS = ('body', 'body_tables')
 GARBLED_DOCUMENT = 0.01  # mean page garble rate from which a document's text counts as broken
 _KEYS = ('doc_id', 'page', 'split')
@@ -42,7 +44,7 @@ Row = dict[str, object]
 
 def split(hash_id: str) -> str:
     """'holdout' or 'screen', fixed by the document's content hash so every run agrees."""
-    return 'holdout' if int(hash_id[:8], 16) < HOLDOUT_SHARE * 16**8 else 'screen'
+    return 'holdout' if int(hash_id[:8], 16) >= (1 - HOLDOUT_SHARE) * 16**8 else 'screen'
 
 
 def evaluate_run(

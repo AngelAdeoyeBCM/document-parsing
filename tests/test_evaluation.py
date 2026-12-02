@@ -158,7 +158,7 @@ def test_label_confusions_say_where_body_text_went() -> None:
 
 
 def test_split_is_fixed_by_content_hash() -> None:
-    assert split('0' * 64) == 'holdout' and split('f' * 64) == 'screen'
+    assert split('0' * 64) == 'screen' and split('f' * 64) == 'holdout'
 
 
 def test_means_are_overall_and_per_split() -> None:
