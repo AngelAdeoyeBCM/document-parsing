@@ -233,6 +233,70 @@ def test_upload_creates_the_missing_tasks_with_their_corrected_annotations(tmp_p
     assert in_order[-3:] == ['task_10', 'task_11', 'task_100']  # by number, not by name
 
 
+def test_pull_exports_only_documents_whose_jobs_are_all_completed_and_where_links_their_pages(tmp_path: Path) -> None:
+    import types
+
+    from annotation.cvat import PULLED, pull, where
+
+    names = ['doc_a_page_000001.png', 'doc_a_page_000002.png', 'doc_b_page_000001.png', 'doc_b_page_000002.png']
+    folder = tmp_path / 'cvat' / 'cvat_tasks' / 'task_00'
+    folder.mkdir(parents=True)
+    for name in names:
+        (folder / name).touch()
+    exported: list[int] = []
+
+    def job(id: int, start: int, stop: int, state: str, type: str = 'annotation') -> types.SimpleNamespace:
+        def export_dataset(format_name: str, filename: Path, include_images: bool) -> Path:
+            exported.append(id)
+            pages = ''.join(
+                f'<image id="{f}" name="{names[f]}"><box label="text"/></image>' for f in range(start, stop + 1)
+            )
+            with zipfile.ZipFile(filename, 'w') as archive:
+                archive.writestr('annotations.xml', f'<annotations><meta/>{pages}</annotations>')
+            return filename
+
+        return types.SimpleNamespace(
+            id=id, start_frame=start, stop_frame=stop, state=state, type=type, export_dataset=export_dataset
+        )
+
+    jobs = [job(1, 0, 1, 'completed'), job(2, 2, 2, 'completed'), job(3, 3, 3, 'in progress')]
+    task = types.SimpleNamespace(
+        id=9,
+        get_jobs=lambda: [*jobs, job(4, 0, 3, 'completed', 'ground_truth')],  # not an annotation job: ignored
+        get_frames_info=lambda: [types.SimpleNamespace(name=f'task_00/{name}') for name in names],
+    )
+    client = types.SimpleNamespace(
+        projects=types.SimpleNamespace(retrieve=lambda id: types.SimpleNamespace(get_tasks=lambda: [task]))
+    )
+
+    assert pull(tmp_path / 'cvat', client, 7) == (['a'], ['b'])  # b's second page is in a job still open
+    assert exported == [1]  # job 2 holds only pages of b
+    with zipfile.ZipFile(tmp_path / 'cvat' / 'cvat_annotations' / 'zips' / PULLED) as archive:
+        pages = ElementTree.fromstring(archive.read('annotations.xml')).iter('image')
+        assert [page.get('name') for page in pages] == names[:2]
+
+    assert where(client, 7, 'https://app.cvat.ai/', ['b']) == [
+        'doc_b_page_000001.png  completed    https://app.cvat.ai/tasks/9/jobs/2?frame=2',
+        'doc_b_page_000002.png  in progress  https://app.cvat.ai/tasks/9/jobs/3?frame=3',
+    ]
+    assert where(client, 7, 'https://app.cvat.ai', ['b'], pages=[2]) == [
+        'doc_b_page_000002.png  in progress  https://app.cvat.ai/tasks/9/jobs/3?frame=3'
+    ]
+
+
+def test_paginate_adds_the_page_navigation_once(tmp_path: Path) -> None:
+    from annotation.viewer import MARK, paginate
+
+    page = '<tr><td><img src="data:image/png;base64,AAAA"></td><td><div class="page"></div></td></tr>'
+    html = f"<!DOCTYPE html><html><head></head><body><table class='single-view'><tbody>{page * 2}</tbody></table>"
+    (tmp_path / f'{"ab" * 32}_layout.html').write_text(html + '</body></html>', encoding='utf-8')
+    assert paginate(tmp_path) == 1
+    assert paginate(tmp_path) == 0  # already there
+    written = (tmp_path / f'{"ab" * 32}_layout.html').read_text(encoding='utf-8')
+    assert written.count(MARK) == 1 and written.index(MARK) < written.index('<table')
+    assert 'annotation where abababababab --page' in written
+
+
 def test_gold_pictures_get_the_pdf_text_inside_them_that_no_other_item_holds(make_pdf) -> None:
     from docling_core.types.doc import CoordOrigin
 

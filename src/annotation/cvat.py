@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
+from .viewer import paginate
 from .workspace import Workspace
 
 logger = logging.getLogger(__name__)
@@ -78,6 +79,7 @@ def collect(workspace: Workspace) -> Path:
     _docling_eval(
         'create-gt', '--benchmark', 'CVAT', '--dataset-source', workspace.cvat, '--output-dir', workspace.gold
     )
+    paginate(workspace.gold / 'gt_dataset' / 'visualizations')
     return _expect_parquet(workspace.gold / 'gt_dataset' / 'test')
 
 
@@ -117,6 +119,76 @@ def upload(cvat: Path, client: Any, project_id: int, only: Collection[str] = (),
             )
         created.append(name)
     return created
+
+
+PULLED = 'cvat_pull.zip'  # in cvat_annotations/zips; each pull replaces it
+
+
+def pull(cvat: Path, client: Any, project_id: int) -> tuple[list[str], list[str]]:
+    """Export the project's finished documents into ``cvat_annotations/zips/cvat_pull.zip``, replacing the last pull.
+
+    A document is finished when every page of it (every ``doc_<hash>_page_*`` image in ``cvat_tasks``) is in a job
+    marked completed in CVAT; a document with any page still open is left out, so its annotations wait for the rest.
+    Returns the finished documents' and the other documents' hashes.
+    """
+    pages = list(_pages(client, project_id))
+    done = {name for _, job, _, name in pages if _value(job.state) == 'completed'}
+    documents: dict[str, set[str]] = {}
+    for image in (image for folder in _task_folders(cvat) for image in folder.iterdir()):
+        documents.setdefault(_document(image.name), set()).add(image.name)
+    finished = {document for document, names in documents.items() if names <= done}
+    jobs = {job.id: job for _, job, _, name in pages if _document(name) in finished}
+    root = ElementTree.Element('annotations')
+    with tempfile.TemporaryDirectory() as scratch:
+        for job in jobs.values():
+            logger.info('exporting job %d', job.id)
+            path = job.export_dataset('CVAT for images 1.1', Path(scratch) / f'job_{job.id}.zip', include_images=False)
+            with zipfile.ZipFile(path) as files:
+                for name in (name for name in files.namelist() if name.endswith('.xml')):
+                    root.extend(
+                        image
+                        for image in ElementTree.fromstring(files.read(name)).iter('image')
+                        if _document(Path(image.get('name', '')).name) in finished
+                    )
+    zips = cvat / 'cvat_annotations' / 'zips'
+    zips.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(zips / PULLED, 'w') as archive:
+        archive.writestr('annotations.xml', ElementTree.tostring(root, encoding='unicode'))
+    return sorted(finished), sorted(set(documents) - finished)
+
+
+def where(client: Any, project_id: int, host: str, hashes: Collection[str], pages: Collection[int] = ()) -> list[str]:
+    """A line per page of the documents whose hash starts with one of ``hashes`` (only ``pages``, if given): the
+    page, its job's state and its CVAT link."""
+    return [
+        f'{name}  {_value(job.state):<11}  {host.rstrip("/")}/tasks/{task.id}/jobs/{job.id}?frame={frame}'
+        for task, job, frame, name in _pages(client, project_id)
+        if _document(name).startswith(tuple(hashes)) and (not pages or _page(name) in pages)
+    ]
+
+
+def _pages(client: Any, project_id: int) -> Iterator[tuple[Any, Any, int, str]]:
+    """Each page in the project's tasks: its task, its annotation job, its frame number and its image's file name."""
+    for task in client.projects.retrieve(project_id).get_tasks():
+        jobs = [job for job in task.get_jobs() if _value(job.type) == 'annotation']  # not ground-truth jobs
+        for frame, info in enumerate(task.get_frames_info()):
+            job = next(job for job in jobs if job.start_frame <= frame <= job.stop_frame)
+            yield task, job, frame, Path(info.name).name
+
+
+def _document(image_name: str) -> str:
+    """The truncated PDF's hash in a page image's name, ``doc_<hash>_page_<n>.png``."""
+    return image_name.split('_')[1]
+
+
+def _page(image_name: str) -> int:
+    """The page number in a page image's name, ``doc_<hash>_page_<n>.png``: the source PDF's page number."""
+    return int(Path(image_name).stem.rsplit('_', 1)[1])
+
+
+def _value(enum: Any) -> str:
+    """A cvat_sdk enum's string (job state, job type)."""
+    return str(getattr(enum, 'value', enum))
 
 
 def frames(cvat: Path, per_task: int = 1) -> dict[str, tuple[str, str, int]]:

@@ -6,25 +6,29 @@
    annotation correct [dataset]   the pre-annotations corrected by rule, as task_XX_corrected.xml
 2. In CVAT: create a project with <dataset>/cvat/cvat_description.json as raw labels, then
    annotation upload [dataset] --host <url> --project <id>   one task per cvat_tasks/task_XX/ image folder, with
-   task_XX_corrected.xml as its annotations; correct boxes, labels, links and the reading-order line, then export
-   each task's annotations as a zip into <dataset>/cvat/cvat_annotations/zips/
-3. annotation collect [dataset]   the ground-truth parquet that `evaluation score` reads
+   task_XX_corrected.xml as its annotations; correct boxes, labels, links and the reading-order line, and mark each
+   job completed once checked
+3. annotation pull [dataset]      the documents whose jobs are all completed, into cvat/cvat_annotations/zips/
+   annotation collect [dataset]   the ground-truth parquet that `evaluation score` reads
 
-Annotate on a rolling basis: export each task once it is fully corrected and collect again. ``annotation tasks``
-says which split each task's documents are in, so the screening documents can be done first.
+Annotate on a rolling basis: complete jobs, pull and collect again. To fix a page seen in the gold visualizations,
+``annotation where <hash>`` links to it in CVAT; reopen its job, fix it, complete it and pull again. ``annotation
+tasks`` says which split each task's documents are in, so the screening documents can be done first. The CVAT
+commands read the server and project from --host and --project, or CVAT_HOST and CVAT_PROJECT.
 """
 
 from __future__ import annotations
 
 import argparse
 import getpass
+import json
 import logging
 import os
 from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
-from .cvat import collect, prepare, upload
+from .cvat import PULLED, collect, prepare, pull, upload, where
 from .workspace import Workspace
 
 logger = logging.getLogger(__name__)
@@ -66,19 +70,36 @@ def _arguments() -> argparse.ArgumentParser:
         'upload', help='create the CVAT tasks in a project: page images with the corrected pre-annotations'
     )
     uploading.add_argument('dataset', type=Path, nargs='?', default=DEFAULT_WORKSPACE)
-    uploading.add_argument('--host', required=True, help='the CVAT server, e.g. https://app.cvat.ai')
-    uploading.add_argument('--project', type=int, required=True, help='the project id, from its URL in CVAT')
-    uploading.add_argument('--org', help="the organization's short name, if the project belongs to one")
-    uploading.add_argument('--user', help='CVAT user name; else the access token in CVAT_ACCESS_TOKEN')
+    _cvat_arguments(uploading)
     uploading.add_argument('--tasks', nargs='*', default=(), help='only these tasks, e.g. task_00 task_01')
     uploading.add_argument(
         '--per-task', type=int, default=1, help='task folders per CVAT task, for an account that limits tasks'
     )
     uploading.set_defaults(handler=_upload)
 
+    pulling = commands.add_parser('pull', help='export the documents whose CVAT jobs are all completed, for collect')
+    pulling.add_argument('dataset', type=Path, nargs='?', default=DEFAULT_WORKSPACE)
+    _cvat_arguments(pulling)
+    pulling.set_defaults(handler=_pull)
+
+    finding = commands.add_parser('where', help="links to a document's pages in CVAT, with their jobs' states")
+    finding.add_argument(
+        'documents', nargs='+', help="gold visualizations (<hash>_layout.html), or the documents' hashes or prefixes"
+    )
+    finding.add_argument('--page', type=int, nargs='*', default=(), help='only these pages (rows in the visualization)')
+    finding.add_argument('--dataset', type=Path, default=DEFAULT_WORKSPACE, help='the workspace holding cvat/')
+    _cvat_arguments(finding)
+    finding.set_defaults(handler=_where)
+
     collecting = commands.add_parser('collect', help='turn the CVAT exports into the ground-truth parquet')
     collecting.add_argument('dataset', type=Path, nargs='?', default=DEFAULT_WORKSPACE)
     collecting.set_defaults(handler=_collect)
+
+    paging = commands.add_parser(
+        'paginate', help='page navigation for gold visualizations made before collect added it'
+    )
+    paging.add_argument('dataset', type=Path, nargs='?', default=DEFAULT_WORKSPACE)
+    paging.set_defaults(handler=_paginate)
 
     tasks = commands.add_parser('tasks', help="each CVAT task's split and page count, to annotate screening first")
     tasks.add_argument('dataset', type=Path, nargs='?', default=DEFAULT_WORKSPACE)
@@ -108,27 +129,71 @@ def _correct(args: argparse.Namespace) -> int:
     return 0
 
 
-def _upload(args: argparse.Namespace) -> int:
+def _cvat_arguments(parser: argparse.ArgumentParser) -> None:
+    project = os.environ.get('CVAT_PROJECT')
+    parser.add_argument('--host', default=os.environ.get('CVAT_HOST', 'https://app.cvat.ai'), help='the CVAT server')
+    parser.add_argument(
+        '--project', type=int, default=project, required=not project, help='the project id, from its URL in CVAT'
+    )
+    parser.add_argument('--org', help="the organization's short name, if the project belongs to one")
+    parser.add_argument('--user', help='CVAT user name; else the access token in CVAT_ACCESS_TOKEN')
+
+
+def _client(args: argparse.Namespace):  # cvat_sdk Client; an optional dependency
     try:
         from cvat_sdk import make_client
     except ImportError:
-        raise SystemExit('cvat-sdk is not installed: uv run --with cvat-sdk==2.84.0 python -m annotation upload ...')
+        raise SystemExit('cvat-sdk is not installed: uv run --with cvat-sdk==2.84.0 python -m annotation ...')
     if args.user:
         client = make_client(args.host, credentials=(args.user, getpass.getpass(f'CVAT password for {args.user}: ')))
     elif token := os.environ.get('CVAT_ACCESS_TOKEN'):
         client = make_client(args.host, access_token=token)
     else:
         raise SystemExit('pass --user, or set CVAT_ACCESS_TOKEN to an access token made in CVAT')
-    with client:
-        if args.org:
-            client.organization_slug = args.org
+    if args.org:
+        client.organization_slug = args.org
+    return client
+
+
+def _upload(args: argparse.Namespace) -> int:
+    with _client(args) as client:
         created = upload(Workspace(args.dataset).cvat, client, args.project, args.tasks, args.per_task)
     logger.info('created %d tasks in project %d: %s', len(created), args.project, ', '.join(created) or 'none')
     return 0
 
 
+def _pull(args: argparse.Namespace) -> int:
+    workspace = Workspace(args.dataset)
+    with _client(args) as client:
+        finished, open_ = pull(workspace.cvat, client, args.project)
+    logger.info('%d documents finished, %d still open: %s', len(finished), len(open_), workspace.zips / PULLED)
+    others = [path.name for path in workspace.zips.glob('*.zip') if path.name != PULLED]
+    if others:
+        logger.warning('collect also reads these older exports, which may hold unchecked pages: %s', others)
+    return 0
+
+
+def _where(args: argparse.Namespace) -> int:
+    wanted = tuple(Path(document).name.removeprefix('doc_').split('_')[0] for document in args.documents)
+    overview = Workspace(args.dataset).cvat / 'cvat_overview.json'  # the gold's names -> the hashes naming the pages
+    named = json.loads(overview.read_text(encoding='utf-8'))['doc_annotations'] if overview.is_file() else []
+    hashes = {*wanted, *(entry['doc_hash'] for entry in named if entry['doc_name'].startswith(wanted))}
+    with _client(args) as client:
+        lines = where(client, args.project, args.host, hashes, args.page)
+    print('\n'.join(lines) or f'no such page of {", ".join(wanted)} in project {args.project}')
+    return 0
+
+
 def _collect(args: argparse.Namespace) -> int:
     logger.info('ground truth written to %s', collect(Workspace(args.dataset)))
+    return 0
+
+
+def _paginate(args: argparse.Namespace) -> int:
+    from .viewer import paginate
+
+    directory = Workspace(args.dataset).gold / 'gt_dataset' / 'visualizations'
+    logger.info('added page navigation to %d visualizations in %s', paginate(directory), directory)
     return 0
 
 

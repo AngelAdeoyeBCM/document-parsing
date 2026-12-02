@@ -39,8 +39,9 @@ data/annotation/               the dataset and its annotation workspace
   pdfs/<hash_id>.pdf             sampled PDFs without their disclosure tail
   documents.json                 per document: source path, kept pages, stratum, truncated file's hash
   manifest.txt                   the originals' paths: the input of every parse run
-  cvat/                          CVAT tasks; exports go in cvat/cvat_annotations/zips/
+  cvat/                          CVAT tasks; `annotation pull` exports to cvat/cvat_annotations/zips/cvat_pull.zip
   gold/                          the ground truth collected from CVAT
+    gt_dataset/visualizations/     one <hash>_layout.html per document, to review the gold page by page
 configs/stage_1_1/             run configs generated for each variant
 outputs/docling_b0/            B0 run          (each run directory holds run.jsonl, settings.json,
 outputs/pypdf_default/         P0 run           one <doc>.json per document and evaluation/)
@@ -86,6 +87,7 @@ uv sync --all-extras
 | Step | Linux | Windows |
 |:-----|:-----:|:-------:|
 | Inventory, dataset, parse runs, scoring, MLflow, `annotation tasks` | yes | yes (parsing is faster on the GPU box) |
+| `annotation correct`, `upload`, `pull`, `where`, `paginate` | yes | yes |
 | `annotation prepare` and `annotation collect` | yes | **no** |
 | Correcting annotations in CVAT | in the browser, from anywhere | |
 
@@ -268,10 +270,12 @@ task_01  holdout+screen   20 pages from 4 documents
 
    ```bash
    export CVAT_ACCESS_TOKEN=...   # an access token made in CVAT, under your user's settings
-   uv run --with cvat-sdk==2.84.0 python -m annotation upload --host https://app.cvat.ai --project <id>
+   export CVAT_PROJECT=<id>       # the project's id, from its URL; CVAT_HOST defaults to https://app.cvat.ai
+   uv run --with cvat-sdk==2.84.0 python -m annotation upload
    ```
 
-   This creates one task per `cvat/cvat_tasks/task_XX/` image folder in the project (its id is in the project's
+   `upload`, `pull` and `where` all read these variables, or take `--host`, `--project` and `--org` instead. This
+   creates one task per `cvat/cvat_tasks/task_XX/` image folder in the project (its id is in the project's
    URL), with `task_XX_corrected.xml` imported as its annotations. Tasks the project already has are skipped, so
    run it again if it stops partway. `--tasks task_00 task_01` uploads only those tasks, and `--org <short name>`
    is for a project that belongs to an organization. An account that limits the number of tasks (app.cvat.ai's
@@ -284,8 +288,11 @@ task_01  holdout+screen   20 pages from 4 documents
    `task_XX_corrected.xml` as its annotations (CVAT 1.1 format). Uploading replaces a task's annotations, so do it
    before correcting anything by hand.
 3. Correct the boxes, labels, links and the reading-order line. Draw every shape as a **Shape**, not a Track:
-   - **The reading-order line** must pass through every box on the page, headers and footers included. Each page
-     needs exactly one, or `collect` skips the whole document. Fix its order where Docling's is wrong.
+   - **The reading-order line.** Each page needs exactly one first-level `reading_order` line. A page with none, or
+     with two, makes `collect` skip the whole document, so edit the line `correct` drew rather than drawing a
+     second. It should pass through every box, furniture included. A box it misses is still kept, but is read at the
+     end of its page, which skews `order_gap` on the `extracted` text. When you add a box, extend the line through it.
+     Only `BACKGROUND` boxes and boxes inside a chart may stay off the line.
    - **Caption and footnote links** (`to_caption`, `to_footnote`) run from the chart or table to the caption or
      footnote. Check that each one joins the right pair.
    - **Correct every box,** not only the obvious errors. The pre-annotations come from Docling's default layout
@@ -294,22 +301,69 @@ task_01  holdout+screen   20 pages from 4 documents
      50% overlap.
    - **Titles** can be labelled `title`. Docling itself never outputs `title` (it relabels titles as section
      headers), so layout F1 counts both as `section_header`.
-4. **Export a task only once it is fully corrected.** Any box left uncorrected in an export counts as gold.
-   Export the task's annotations as **CVAT for images 1.1** (annotations only, no images) and save the zip in
-   `data/annotation/cvat/cvat_annotations/zips/` on the Linux machine. Any zip name works, and so does one export of
-   the whole project. Each page is matched to its task by its image name, and a page exported twice keeps its latest
-   export.
+   - **Layers.** `BODY` is the document's own content. `FURNITURE` is text that is on the page but is not content:
+     page headers and footers, logos, author blocks, promotional lines (`Subscribe to…`, `Download our app`, even
+     in the middle of the page) and side watermarks (`Prepared for X`). Label these `text`, or `page_header` /
+     `page_footer` when they sit in that margin. `BACKGROUND` is only for pure decoration with no PDF text: cover
+     photos, banners, ornamental shapes.
+   - **Only text the PDF holds gets a text box.** The gold text comes from the PDF's text layer, and B0 has OCR
+     off. Text drawn as graphics (a tagline beside a logo) cannot be selected in a PDF viewer: leave it unboxed, or
+     box it as part of the logo picture, not as text.
+4. **Mark each job completed once you have checked it** (the job's state, in its menu or in the task's job list).
+   `annotation pull` exports only documents whose pages are all in completed jobs, so nothing unchecked reaches
+   the gold. Any box left uncorrected in a completed job counts as gold.
 
-### Collect the gold (after each batch of exports, on Linux)
+### Pull and collect the gold (after each batch of completed jobs)
 
 ```bash
-uv run python -m annotation collect
+uv run --with cvat-sdk==2.84.0 python -m annotation pull   # anywhere
+uv run python -m annotation collect                        # on Linux
 ```
 
-This rebuilds `data/annotation/gold/` from every zip so far. docling-eval builds the gold from
+`pull` exports every document whose pages are all in completed jobs into
+`cvat/cvat_annotations/zips/cvat_pull.zip`, replacing the last pull. A document with any page in a job still open
+is left out until that job is completed too. A CVAT task holds many documents and its 20-page jobs do not follow
+document boundaries, so the job is the unit of completion, not the task. Reopening a job takes its documents out of
+the next pull until you complete it again. `pull` logs how many documents are finished and how many are still open.
+
+`collect` rebuilds `data/annotation/gold/` from every zip in `zips/`. docling-eval builds the gold from
 `cvat/cvat_tasks/task_XX_set_A.xml` files, not from the zips, so `collect` first writes one of those per exported
-task. Then run `experiments log` (section 6): it notices the gold has changed and scores every run again, so all rows
-are always compared against the same gold.
+task. A page in several zips keeps its newest export. Delete any zips exported by hand before you started using
+`pull`: `collect` still reads them, and they may hold unchecked pages (`pull` warns while they are there). Then run
+`experiments log` (section 6): it notices the gold has changed and scores every run again, so all rows are always
+compared against the same gold.
+
+To export by hand instead, export a task or job as **CVAT for images 1.1** (annotations only, no images) into
+`zips/`. Any zip name works, and each page is matched to its task by its image name.
+
+### Review the gold and fix pages
+
+`collect` also writes one visualization per document, `gold/gt_dataset/visualizations/<hash>_layout.html`. The file
+name holds the source PDF's hash. Each one shows a page at a time: type a page number, or step with the arrow
+buttons or the left and right arrow keys. The page is kept in the URL (`…_layout.html#3`), so a reload keeps your
+place. To add this page navigation to visualizations made before it existed, run `annotation paginate` once.
+
+To fix a page you find wrong:
+
+1. Copy the `annotation where …` command shown in the visualization's bar, which names its document and page, and
+   run it:
+
+   ```bash
+   uv run --with cvat-sdk==2.84.0 python -m annotation where 034637927b54 --page 3
+   ```
+
+   ```
+   doc_2a2d7ab5…_page_000003.png  completed    https://app.cvat.ai/tasks/9/jobs/2?frame=2
+   ```
+
+   It prints the page's CVAT link and the state of its job. `where` also takes a visualization's path, or a hash
+   prefix, and without `--page` it lists every page of the document. CVAT names pages by the truncated PDF's hash,
+   not the source's. `where` maps one to the other with `cvat/cvat_overview.json`, and accepts either.
+2. Open the link, reopen the job, fix the page and complete the job again.
+3. `annotation pull`, then `annotation collect`, then reload the visualization.
+
+For a fix that applies across many documents (a label rule, say), add it to
+[corrections.py](src/annotation/corrections.py) instead, for the tasks not yet corrected by hand.
 
 > Check the first partial collect: confirm that `annotation collect` succeeds when only some tasks have been
 > exported, and that the log reports gold for only the documents you exported.
@@ -567,7 +621,10 @@ Without the file, comparisons are over all pages only, and `experiments log` say
 | `docling-eval is not installed` | `uv sync --all-extras` (section 1) |
 | `docling-eval does not work on Windows` | Run `annotation prepare` and `collect` on the Linux machine (section 1) |
 | HTTP 403 downloading a package | Nexus has quarantined that file; ask the security team, or see whether another platform's build is served |
-| `no CVAT export in .../zips` | Export at least one task's zip into `cvat/cvat_annotations/zips/` |
+| `no CVAT export in .../zips` | Complete at least one document's jobs in CVAT and run `annotation pull` |
+| `collect also reads these older exports` (pull) | Delete the hand-exported zips it names from `cvat/cvat_annotations/zips/` |
+| `cvat-sdk is not installed` | Run `upload`, `pull` and `where` with `uv run --with cvat-sdk==2.84.0 python -m annotation ...` |
+| `pull` reports a document as open after you completed its job | Another of its pages is in a job still open: `annotation where <hash>` shows each page's job state |
 | `document ... appears twice` (scoring) | An earlier collect left files behind: delete `data/annotation/gold/` and run `annotation collect` again |
 | `no GPU has 50% of its memory free` | Wait, lower `--min-free`, or pass `--gpus` |
 | `holds a run with other settings` | A config changed under an existing directory; see section 11 |
