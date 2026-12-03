@@ -284,6 +284,91 @@ def test_pull_exports_only_documents_whose_jobs_are_all_completed_and_where_link
     ]
 
 
+def test_push_imports_only_tasks_a_revision_changed_after_backing_them_up(tmp_path: Path) -> None:
+    import types
+    from collections import Counter
+
+    from pypdf import PdfWriter
+
+    from annotation.revisions import push
+
+    cvat = tmp_path / 'cvat'
+    (cvat / 'cvat_bins').mkdir(parents=True)
+    writer = PdfWriter()
+    writer.add_blank_page(100, 100)
+    writer.write(cvat / 'cvat_bins' / 'a.pdf')
+    exported = {
+        'task_00': '<box label="text" xtl="0" ytl="0" xbr="9" ybr="9"/>',
+        'task_01': '<box label="footnote" xtl="0" ytl="0" xbr="9" ybr="9"/>',  # nothing to revise
+    }
+    imported: dict[str, str] = {}
+
+    def task(id: int, name: str) -> types.SimpleNamespace:
+        def export_dataset(format_name: str, filename: Path, include_images: bool) -> Path:
+            image = (
+                f'<image id="1" name="{name}/doc_a_page_000001.png" width="100" height="100">{exported[name]}</image>'
+            )
+            with zipfile.ZipFile(filename, 'w') as archive:
+                archive.writestr('annotations.xml', f'<annotations><meta/>{image}</annotations>')
+            return filename
+
+        def import_annotations(format_name: str, filename: str) -> None:
+            imported[name] = Path(filename).read_text(encoding='utf-8')
+
+        job = types.SimpleNamespace(id=5, type='annotation', start_frame=0, stop_frame=1)
+        return types.SimpleNamespace(
+            id=id,
+            name=name,
+            get_jobs=lambda: [job],
+            get_frames_info=lambda: [types.SimpleNamespace(name=f'{name}/doc_a_page_000001.png')],
+            export_dataset=export_dataset,
+            import_annotations=import_annotations,
+        )
+
+    client = types.SimpleNamespace(
+        projects=types.SimpleNamespace(
+            retrieve=lambda id: types.SimpleNamespace(get_tasks=lambda: [task(9, 'task_00'), task(10, 'task_01')])
+        )
+    )
+
+    def to_footnote(page) -> Counter[str]:
+        counts: Counter[str] = Counter()
+        for box in page.boxes:
+            if box.label == 'text':
+                box.label = 'footnote'
+                counts['text to footnote'] += 1
+        return counts
+
+    expected = [
+        ('doc_a_page_000001.png', 'https://app.cvat.ai/tasks/9/jobs/5?frame=1', Counter({'text to footnote': 1}))
+    ]
+    assert push(cvat, client, 7, 'https://app.cvat.ai/', [to_footnote]) == expected
+    assert imported == {} and not (cvat / 'cvat_annotations').exists()  # a dry run imports and saves nothing
+
+    assert push(cvat, client, 7, 'https://app.cvat.ai', [to_footnote], apply=True) == expected
+    assert list(imported) == ['task_00'] and 'label="footnote"' in imported['task_00']
+    assert 'task_00/doc_a_page_000001.png' in imported['task_00']  # the image's name as exported, for the import
+    (backup,) = (cvat / 'cvat_annotations' / 'backups').iterdir()
+    assert backup.name.startswith('task_00_') and 'label="text"' in backup.read_text(encoding='utf-8')
+
+    assert push(cvat, client, 7, 'https://app.cvat.ai', [to_footnote], documents=['b']) == []  # a's pages untouched
+    assert push(cvat, client, 7, 'https://app.cvat.ai', [to_footnote], documents=['a']) == expected
+
+
+def test_clean_backups_deletes_all_or_all_but_each_tasks_latest(tmp_path: Path) -> None:
+    from annotation.revisions import BACKUPS, clean_backups
+
+    backups = tmp_path / BACKUPS
+    backups.mkdir(parents=True)
+    names = ['task_00_20261201-090000', 'task_00_20261203-090000', 'task_00-task_34_20261202-090000']
+    for name in names:
+        (backups / f'{name}.xml').touch()
+
+    assert clean_backups(tmp_path, keep_latest=True) == (1, 2)
+    assert sorted(path.stem for path in backups.iterdir()) == sorted(names[1:])
+    assert clean_backups(tmp_path) == (2, 0) and not any(backups.iterdir())
+
+
 def test_paginate_adds_the_page_navigation_once(tmp_path: Path) -> None:
     from annotation.viewer import MARK, paginate
 

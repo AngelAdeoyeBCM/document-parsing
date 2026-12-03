@@ -165,8 +165,6 @@ def correct(cvat: Path, per_task: int = 1) -> Counter[str]:
     The to-do list says where each item is in CVAT: the task and frame number, for tasks uploaded with
     ``annotation upload --per-task per_task``.
     """
-    import pypdfium2 as pdfium
-
     tasks: list[tuple[Path, ElementTree.ElementTree, list[Page]]] = []
     pdfs: dict[str, Any] = {}
     text_pages: dict[str, TextPage] = {}  # by image name
@@ -174,19 +172,8 @@ def correct(cvat: Path, per_task: int = 1) -> Counter[str]:
         tree = ElementTree.parse(xml)
         pages = []
         for image in tree.getroot().iter('image'):
-            doc, number = _source(image.get('name', ''))
-            pdf = pdfs.setdefault(doc, pdfium.PdfDocument(cvat / 'cvat_bins' / f'{doc}.pdf'))
-            page = pdf[number - 1]
-            width, height = page.get_size()
-            text_page = TextPage(
-                page.get_textpage(),
-                height,
-                float(image.get('width', 0)) / width,
-                float(image.get('height', 0)) / height,
-            )
-            text_pages[image.get('name', '')] = text_page
-            boxes = sorted(image.iter('box'), key=lambda box: int(box.get('z_order', 0)))
-            pages.append(Page(image, [Box(box, text_page.text_in(Box(box, '').rect)) for box in boxes]))
+            page, text_pages[image.get('name', '')] = read_page(image, cvat, pdfs)
+            pages.append(page)
         tasks.append((xml, tree, pages))
 
     pages = [page for _, _, task_pages in tasks for page in task_pages]
@@ -230,6 +217,24 @@ def correct(cvat: Path, per_task: int = 1) -> Counter[str]:
         )
     (cvat / 'corrections_todo.txt').write_text(todo_list(todo, frames(cvat, per_task)), encoding='utf-8')
     return counts
+
+
+def read_page(image: Element, cvat: Path, pdfs: dict[str, Any]) -> tuple[Page, TextPage]:
+    """A CVAT image's page, its boxes holding their text from the PDF's text layer, and that text layer.
+
+    The PDF is ``cvat_bins/<hash>.pdf``; ``pdfs`` keeps the ones opened, by hash."""
+    import pypdfium2 as pdfium
+
+    doc, number = _source(Path(image.get('name', '')).name)  # an export may prefix the image's folder
+    if doc not in pdfs:
+        pdfs[doc] = pdfium.PdfDocument(cvat / 'cvat_bins' / f'{doc}.pdf')
+    pdf_page = pdfs[doc][number - 1]
+    width, height = pdf_page.get_size()
+    text_page = TextPage(
+        pdf_page.get_textpage(), height, float(image.get('width', 0)) / width, float(image.get('height', 0)) / height
+    )
+    boxes = sorted(image.iter('box'), key=lambda box: int(box.get('z_order', 0)))
+    return Page(image, [Box(box, text_page.text_in(Box(box, '').rect)) for box in boxes]), text_page
 
 
 def todo_list(todo: list[tuple[str, str]], where: dict[str, tuple[str, str, int]]) -> str:

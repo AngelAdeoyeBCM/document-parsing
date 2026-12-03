@@ -11,6 +11,8 @@
 3. annotation pull [dataset]      the documents whose jobs are all completed, into cvat/cvat_annotations/zips/
    annotation collect [dataset]   the ground-truth parquet that `evaluation score` reads
 
+   annotation push [dataset] --revise <name>   a systematic revision of the annotations in CVAT (annotation/revisions.py)
+
 Annotate on a rolling basis: complete jobs, pull and collect again. To fix a page seen in the gold visualizations,
 ``annotation where <hash>`` links to it in CVAT; reopen its job, fix it, complete it and pull again. ``annotation
 tasks`` says which split each task's documents are in, so the screening documents can be done first. The CVAT
@@ -81,6 +83,27 @@ def _arguments() -> argparse.ArgumentParser:
     pulling.add_argument('dataset', type=Path, nargs='?', default=DEFAULT_WORKSPACE)
     _cvat_arguments(pulling)
     pulling.set_defaults(handler=_pull)
+
+    from .revisions import REVISIONS
+
+    pushing = commands.add_parser(
+        'push',
+        help='apply systematic revisions to the annotations in CVAT; lists the pages changed, imports with --apply',
+    )
+    pushing.add_argument('dataset', type=Path, nargs='?', default=DEFAULT_WORKSPACE)
+    _cvat_arguments(pushing)
+    pushing.add_argument('--revise', nargs='+', required=True, choices=sorted(REVISIONS), help='revisions.REVISIONS')
+    pushing.add_argument('--tasks', nargs='*', default=(), help='only these CVAT tasks, e.g. task_00 task_01')
+    pushing.add_argument(
+        '--documents', nargs='*', default=(), help="only these documents' pages, named as `where` takes them"
+    )
+    pushing.add_argument('--apply', action='store_true', help="replace the changed tasks' annotations in CVAT")
+    pushing.set_defaults(handler=_push)
+
+    cleaning = commands.add_parser('clean-backups', help="delete push's backups once its revisions are final")
+    cleaning.add_argument('dataset', type=Path, nargs='?', default=DEFAULT_WORKSPACE)
+    cleaning.add_argument('--keep-latest', action='store_true', help="keep each task's most recent backup")
+    cleaning.set_defaults(handler=_clean_backups)
 
     finding = commands.add_parser('where', help="links to a document's pages in CVAT, with their jobs' states")
     finding.add_argument(
@@ -173,14 +196,46 @@ def _pull(args: argparse.Namespace) -> int:
     return 0
 
 
-def _where(args: argparse.Namespace) -> int:
-    wanted = tuple(Path(document).name.removeprefix('doc_').split('_')[0] for document in args.documents)
-    overview = Workspace(args.dataset).cvat / 'cvat_overview.json'  # the gold's names -> the hashes naming the pages
-    named = json.loads(overview.read_text(encoding='utf-8'))['doc_annotations'] if overview.is_file() else []
-    hashes = {*wanted, *(entry['doc_hash'] for entry in named if entry['doc_name'].startswith(wanted))}
+def _push(args: argparse.Namespace) -> int:
+    from .revisions import REVISIONS, push
+
+    cvat = Workspace(args.dataset).cvat
+    revisions = [REVISIONS[name] for name in args.revise]
+    documents = _hashes(args.documents, cvat) if args.documents else ()
     with _client(args) as client:
-        lines = where(client, args.project, args.host, hashes, args.page)
-    print('\n'.join(lines) or f'no such page of {", ".join(wanted)} in project {args.project}')
+        changed = push(cvat, client, args.project, args.host, revisions, args.tasks, args.apply, documents)
+    report = cvat / 'push_changes.txt'
+    lines = [
+        f'{name}  {link}  ' + ', '.join(f'{n} {what}' for what, n in sorted(c.items())) for name, link, c in changed
+    ]
+    report.write_text(''.join(f'{line}\n' for line in lines), encoding='utf-8')
+    for what, count in sorted(sum((c for *_, c in changed), Counter()).items()):
+        logger.info('%6d  %s', count, what)
+    verb = 'changed in CVAT' if args.apply else 'would change; run again with --apply to import'
+    logger.info('%d pages %s: %s', len(changed), verb, report)
+    return 0
+
+
+def _clean_backups(args: argparse.Namespace) -> int:
+    from .revisions import clean_backups
+
+    removed, kept = clean_backups(Workspace(args.dataset).cvat, args.keep_latest)
+    logger.info('deleted %d backups, kept %d', removed, kept)
+    return 0
+
+
+def _hashes(documents: Sequence[str], cvat: Path) -> set[str]:
+    """The hashes naming the CVAT pages of documents given as gold visualizations, hashes or prefixes."""
+    wanted = tuple(Path(document).name.removeprefix('doc_').split('_')[0] for document in documents)
+    overview = cvat / 'cvat_overview.json'  # the gold's names -> the hashes naming the pages
+    named = json.loads(overview.read_text(encoding='utf-8'))['doc_annotations'] if overview.is_file() else []
+    return {*wanted, *(entry['doc_hash'] for entry in named if entry['doc_name'].startswith(wanted))}
+
+
+def _where(args: argparse.Namespace) -> int:
+    with _client(args) as client:
+        lines = where(client, args.project, args.host, _hashes(args.documents, Workspace(args.dataset).cvat), args.page)
+    print('\n'.join(lines) or f'no such page of {", ".join(args.documents)} in project {args.project}')
     return 0
 
 

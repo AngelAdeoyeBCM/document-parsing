@@ -18,15 +18,15 @@ parsed as soon as the dataset exists. Annotation runs alongside, and each time n
 `experiments log` scores every run again against it. Metrics that need no gold (garble rate, dropped-text rate, time
 per page) are available straight away; the gold metrics fill in as annotation progresses.
 
-| Id | Experiment | What changes on B0 |
-|:---|:-----------|:-------------------|
-| E0 | Determinism check | Nothing: a second B0 run, giving the noise floor |
-| E1 | PDF backend | `pypdfium2` instead of `docling_parse` |
-| E2 | Layout model | `layout_heron_101`, `layout_egret_medium`, `layout_egret_large`, `layout_egret_xlarge` (B0 is `layout_heron_default`) |
-| E3 | Table structure | Table structure off |
-| E4 | Reading-order separators | Separators off |
-| E5 | Combine | Filled in after reviewing E1 to E4 |
-| E6 | Validate | Filled in after E5, scored on the held-out documents |
+| Id | Experiment               | What changes on B0                                                                                                              |
+| :- | :----------------------- | :------------------------------------------------------------------------------------------------------------------------------ |
+| E0 | Determinism check        | Nothing: a second B0 run, giving the noise floor                                                                                |
+| E1 | PDF backend              | `pypdfium2` instead of `docling_parse`                                                                                      |
+| E2 | Layout model             | `layout_heron_101`, `layout_egret_medium`, `layout_egret_large`, `layout_egret_xlarge` (B0 is `layout_heron_default`) |
+| E3 | Table structure          | Table structure off                                                                                                             |
+| E4 | Reading-order separators | Separators off                                                                                                                  |
+| E5 | Combine                  | Filled in after reviewing E1 to E4                                                                                              |
+| E6 | Validate                 | Filled in after E5, scored on the held-out documents                                                                            |
 
 Every run is also shown next to two fixed rows: **B0** ([configs/docling_b0.yaml](configs/docling_b0.yaml): Docling
 defaults, OCR off) and **P0** ([configs/pypdf_default.yaml](configs/pypdf_default.yaml): plain pypdf text).
@@ -84,12 +84,12 @@ uv sync --all-extras
 
 ### Which machine for what
 
-| Step | Linux | Windows |
-|:-----|:-----:|:-------:|
-| Inventory, dataset, parse runs, scoring, MLflow, `annotation tasks` | yes | yes (parsing is faster on the GPU box) |
-| `annotation correct`, `upload`, `pull`, `where`, `paginate` | yes | yes |
-| `annotation prepare` and `annotation collect` | yes | **no** |
-| Correcting annotations in CVAT | in the browser, from anywhere | |
+| Step                                                                  |             Linux             |                Windows                |
+| :-------------------------------------------------------------------- | :---------------------------: | :------------------------------------: |
+| Inventory, dataset, parse runs, scoring, MLflow, `annotation tasks` |              yes              | yes (parsing is faster on the GPU box) |
+| `annotation correct`, `upload`, `pull`, `where`, `paginate` |              yes              |                  yes                  |
+| `annotation prepare` and `annotation collect`                     |              yes              |              **no**              |
+| Correcting annotations in CVAT                                        | in the browser, from anywhere |                                        |
 
 docling-eval, which `prepare` and `collect` run, does not work on Windows: it stores image references as paths,
 which Windows writes with backslashes, and then splits them on `/`. Both commands say so if run there. Every
@@ -110,6 +110,68 @@ uses to build the gold) still calls. Without it, `collect` fails on every docume
 
 `annotation` also starts docling-eval with Docling's OCR switched off. docling-eval's Docling provider turns OCR on
 and has no option for it, but the pre-annotations should match B0, which has OCR off.
+
+### Working from Windows on the GPU box
+
+You can edit code on Windows (with Claude Code there, say) while the annotation commands run on the GPU box, where
+`data/annotation/` and docling-eval are. SSH does the rest. In PowerShell on Windows:
+
+1. **Give the box a short name.** Add this to `C:\Users\<you>\.ssh\config` (create the file if needed):
+
+   ```
+   Host gpu-box
+       HostName <the box's hostname>
+       User <your Linux user name>
+       IdentityFile ~/.ssh/id_ed25519
+       ServerAliveInterval 60
+   ```
+
+2. **Log in with a key, not a password.** Claude Code's commands cannot answer a password prompt. Do this once:
+
+   ```powershell
+   ssh-keygen -t ed25519      # accept the defaults; skip if ~/.ssh/id_ed25519 exists
+   Get-Content $env:USERPROFILE\.ssh\id_ed25519.pub | ssh gpu-box "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+   ssh gpu-box hostname       # should print the box's name without asking for a password
+   ```
+
+3. **Keep the CVAT settings in one file on the box.** A command run over SSH may not read `~/.bashrc`, so put what
+   the annotation commands need in `~/.annotation.env`. On the box:
+
+   ```bash
+   cat > ~/.annotation.env <<'EOF'
+   export PATH="$HOME/.local/bin:$PATH"
+   export CVAT_HOST=https://app.cvat.ai
+   export CVAT_PROJECT=<project id>
+   export CVAT_ACCESS_TOKEN=<token>
+   EOF
+   chmod 600 ~/.annotation.env
+   ```
+
+4. **Run annotation commands on the box from Windows:**
+
+   ```powershell
+   ssh gpu-box 'source ~/.annotation.env && cd <repo> && uv run --with cvat-sdk==2.84.0 python -m annotation pull'
+   ```
+
+   To try code changed on Windows before committing it, copy the file across first, for example
+   `scp src/annotation/revisions.py gpu-box:<repo>/src/annotation/revisions.py`. Once it is committed, run
+   `git checkout -- <file>` on the box before `git pull` there.
+
+5. **Open the gold visualizations in your browser on Windows.** Serve them on the box and forward the port with
+   `ssh -L`:
+
+   ```powershell
+   ssh -L 8765:localhost:8765 gpu-box 'cd <repo>/data/annotation/gold/gt_dataset/visualizations && python3 -m http.server 8765 --bind 127.0.0.1'
+   ```
+
+   Then open `http://localhost:8765/<hash>_layout.html`, or `http://localhost:8765/` for the list. The server stops
+   when you close that window (Ctrl+C). Port 8765 is only an example: use any free port, the same on both sides of
+   `-L`. MLflow is forwarded the same way (section 7). Each server is bound to `127.0.0.1`, so only the tunnel
+   reaches it.
+
+To work on the box entirely instead, open the repository there with VS Code's **Remote - SSH** extension (Connect
+to Host, `gpu-box`). The editor, terminal and Claude Code then all run on the box, so you copy nothing. Forwarded
+ports appear in the Ports panel.
 
 ## 2. Build the inventory
 
@@ -200,6 +262,7 @@ It runs anywhere the `cvat/` folder is, in about a minute, and makes these corre
   names are labelled `text`, not `section_header`. Everything else is `BODY`.
 - **Text inside tables and charts.** The gold needs it, to measure table and chart text leaking into the body
   (`layout.leak_from.table` and `.picture`, `body.leak_excluded`, `body.separation`), but it gets there differently:
+
   - **Tables:** box the table only. The gold table holds all the text inside its box, as one cell read from the
     PDF. Text boxes Docling drew inside a table (its cells) are deleted. A box inside a table counts in layout F1
     as text that no parser boxes, so do not box cells or rows by hand either.
@@ -227,6 +290,7 @@ It runs anywhere the `cvat/` folder is, in about a minute, and makes these corre
 - **Reading order.** Each page gets a reading-order line through every box. docling-eval skips any document with a
   page that lacks one, so without it `collect` would produce no gold at all. The line reads page headers first, then
   the body, then author blocks, then page footers. In the body:
+
   - columns of similar width are read one after the other, left column first;
   - a narrow side column of notes is read beside the text it sits next to, each note straight after its paragraph;
   - a chart or table is read together with its captions and footnotes, and figures side by side (or in a grid) are
@@ -288,6 +352,7 @@ task_01  holdout+screen   20 pages from 4 documents
    `task_XX_corrected.xml` as its annotations (CVAT 1.1 format). Uploading replaces a task's annotations, so do it
    before correcting anything by hand.
 3. Correct the boxes, labels, links and the reading-order line. Draw every shape as a **Shape**, not a Track:
+
    - **The reading-order line.** Each page needs exactly one first-level `reading_order` line. A page with none, or
      with two, makes `collect` skip the whole document, so edit the line `correct` drew rather than drawing a
      second. It should pass through every box, furniture included. A box it misses is still kept, but is read at the
@@ -363,7 +428,35 @@ To fix a page you find wrong:
 3. `annotation pull`, then `annotation collect`, then reload the visualization.
 
 For a fix that applies across many documents (a label rule, say), add it to
-[corrections.py](src/annotation/corrections.py) instead, for the tasks not yet corrected by hand.
+[corrections.py](src/annotation/corrections.py) for tasks not yet uploaded, or push it into CVAT as a revision
+(next section) for tasks already there.
+
+### Systematic fixes in CVAT: `annotation push`
+
+A revision is a rule, in [revisions.py](src/annotation/revisions.py), that `push` applies to the annotations already
+in CVAT. Claude Code has a skill for writing one, `cvat-revisions`
+([.claude/skills/cvat-revisions/SKILL.md](.claude/skills/cvat-revisions/SKILL.md)): name the documents (or tasks)
+and say what is wrong and what is right.
+
+```bash
+uv run --with cvat-sdk==2.84.0 python -m annotation push --revise <name> --documents 034637927b54 9f1c   # preview
+uv run --with cvat-sdk==2.84.0 python -m annotation push --revise <name> --documents 034637927b54 9f1c --apply
+uv run --with cvat-sdk==2.84.0 python -m annotation pull && uv run python -m annotation collect           # review
+uv run python -m annotation clean-backups --keep-latest                                                  # tidy up
+```
+
+- **Preview.** Without `--apply`, `push` exports the tasks, applies the rule and writes
+  `cvat/push_changes.txt`: one line per page it would change, with the page's CVAT link. Nothing is sent to CVAT.
+- **Choosing pages.** `--documents` takes what `where` takes (visualizations, hashes or prefixes) and
+  `--tasks` takes CVAT task names. With neither, `push` revises every task.
+- **Apply.** `--apply` saves each changed task's annotations to `cvat/cvat_annotations/backups/<task>_<time>.xml`,
+  then imports the revised ones. **The import replaces all of that task's annotations**, so make sure nobody is
+  annotating those tasks while it runs. To undo, upload the backup to the task in CVAT (Actions, Upload
+  annotations, CVAT 1.1).
+- **Review.** Jobs keep their state: revised pages in completed jobs come in with the next `pull`, and pages in open
+  jobs once those jobs are completed.
+- **Tidy up.** Once the revisions are final, `clean-backups` deletes the backups. With `--keep-latest` it keeps
+  each task's most recent one.
 
 > Check the first partial collect: confirm that `annotation collect` succeeds when only some tasks have been
 > exported, and that the log reports gold for only the documents you exported.
@@ -479,7 +572,7 @@ Start the UI from the repository root, where `mlflow.db` is:
 uv run mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5000
 ```
 
-Then open <http://localhost:5000>. If the UI runs on the GPU box, forward the port from your machine first:
+Then open [http://localhost:5000](http://localhost:5000). If the UI runs on the GPU box, forward the port from your machine first:
 
 ```bash
 ssh -L 5000:localhost:5000 <gpu-box>
@@ -611,22 +704,22 @@ Without the file, comparisons are over all pages only, and `experiments log` say
 
 ## Troubleshooting
 
-| Message | Fix |
-|:--------|:----|
-| `no inventory at storage/inventory.db` | Build it (section 2), or pass `--inventory` |
-| `... already holds a dataset` | Use a new `--out` folder, or move the old dataset (section 3) |
-| `no dataset in data/annotation` | Run `pipeline dataset` before `annotation prepare` |
-| `uv: command not found` | `~/.local/bin` is not on your `PATH` (section 1) |
-| Certificate error downloading from Nexus | Add `system-certs = true` to uv's user config, or pass `--system-certs` (section 1) |
-| `docling-eval is not installed` | `uv sync --all-extras` (section 1) |
-| `docling-eval does not work on Windows` | Run `annotation prepare` and `collect` on the Linux machine (section 1) |
-| HTTP 403 downloading a package | Nexus has quarantined that file; ask the security team, or see whether another platform's build is served |
-| `no CVAT export in .../zips` | Complete at least one document's jobs in CVAT and run `annotation pull` |
-| `collect also reads these older exports` (pull) | Delete the hand-exported zips it names from `cvat/cvat_annotations/zips/` |
-| `cvat-sdk is not installed` | Run `upload`, `pull` and `where` with `uv run --with cvat-sdk==2.84.0 python -m annotation ...` |
-| `pull` reports a document as open after you completed its job | Another of its pages is in a job still open: `annotation where <hash>` shows each page's job state |
-| `document ... appears twice` (scoring) | An earlier collect left files behind: delete `data/annotation/gold/` and run `annotation collect` again |
-| `no GPU has 50% of its memory free` | Wait, lower `--min-free`, or pass `--gpus` |
-| `holds a run with other settings` | A config changed under an existing directory; see section 11 |
-| `... has no option ...` (at parse time) | A wrong option path under `overrides:` in the spec |
-| `skipped: E5 has no variants yet` | Expected until you fill in E5 (section 8) |
+| Message                                                         | Fix                                                                                                         |
+| :-------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------- |
+| `no inventory at storage/inventory.db`                        | Build it (section 2), or pass `--inventory`                                                               |
+| `... already holds a dataset`                                 | Use a new `--out` folder, or move the old dataset (section 3)                                             |
+| `no dataset in data/annotation`                               | Run `pipeline dataset` before `annotation prepare`                                                      |
+| `uv: command not found`                                       | `~/.local/bin` is not on your `PATH` (section 1)                                                        |
+| Certificate error downloading from Nexus                        | Add `system-certs = true` to uv's user config, or pass `--system-certs` (section 1)                     |
+| `docling-eval is not installed`                               | `uv sync --all-extras` (section 1)                                                                        |
+| `docling-eval does not work on Windows`                       | Run `annotation prepare` and `collect` on the Linux machine (section 1)                                 |
+| HTTP 403 downloading a package                                  | Nexus has quarantined that file; ask the security team, or see whether another platform's build is served   |
+| `no CVAT export in .../zips`                                  | Complete at least one document's jobs in CVAT and run `annotation pull`                                   |
+| `collect also reads these older exports` (pull)               | Delete the hand-exported zips it names from `cvat/cvat_annotations/zips/`                                 |
+| `cvat-sdk is not installed`                                   | Run `upload`, `pull` and `where` with `uv run --with cvat-sdk==2.84.0 python -m annotation ...`     |
+| `pull` reports a document as open after you completed its job | Another of its pages is in a job still open: `annotation where <hash>` shows each page's job state        |
+| `document ... appears twice` (scoring)                        | An earlier collect left files behind: delete `data/annotation/gold/` and run `annotation collect` again |
+| `no GPU has 50% of its memory free`                           | Wait, lower `--min-free`, or pass `--gpus`                                                              |
+| `holds a run with other settings`                             | A config changed under an existing directory; see section 11                                                |
+| `... has no option ...` (at parse time)                       | A wrong option path under `overrides:` in the spec                                                        |
+| `skipped: E5 has no variants yet`                             | Expected until you fill in E5 (section 8)                                                                   |
