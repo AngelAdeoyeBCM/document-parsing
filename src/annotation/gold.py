@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 
 Gold = DoclingDocument  # the ground truth of one document, holding its annotated pages
 HIDDEN = 1.0  # points: text set smaller than this is invisible
+PLAIN = str.maketrans('‘’“”‐‑', '\'\'""--')  # as docling writes the PDF's characters
 
 
 def load_gold(workspace: Workspace) -> dict[str, Gold]:
@@ -150,7 +151,9 @@ def drop_hidden_text(document: DoclingDocument, pdf: Path) -> list[tuple[str, st
 
 
 def _without(text: str, visible: str, hidden: set[str]) -> str:
-    """``text`` less its stretches that the ``visible`` text lacks and that are made of ``hidden`` characters only."""
+    """``text`` less its stretches that the ``visible`` text lacks and that are made of ``hidden`` characters only.
+    The PDF's curly quotes and hyphens count as the plain ones that the item's text has in their place."""
+    hidden = hidden | {char.translate(PLAIN) for char in hidden}
     kept = []
     for op, start, end, _, _ in difflib.SequenceMatcher(None, text, visible, autojunk=False).get_opcodes():
         chunk = text[start:end]

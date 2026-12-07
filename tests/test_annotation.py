@@ -392,6 +392,14 @@ def test_hidden_link_text_comes_out_of_the_gold_text() -> None:
     # as the gold read 1ba5c2b4's page 6, with the chart title the 'Figure 7' link hides set at 0.1 point
     assert (
         fix(
+            "(see Figure 6The prsnc ad xt of USD/JPY ulk vi w' BO mg ).",
+            '(see Figure 6).',
+            'The presnc adxtofUSD/JPYbulkviw’BOmg',  # the PDF's curly apostrophe, docling's straight one
+        )
+        == '(see Figure 6).'
+    )
+    assert (
+        fix(
             'Figure 7Risk Prema Shp to by cl groups the Risk Premia Sharpe ratios by asset classes.',
             'Figure 7groups the Risk Premia Sharpe ratios by asset classes.',
             'Risk PremiaShp rtiosby aetcls',

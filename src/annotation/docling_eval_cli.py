@@ -12,7 +12,9 @@ pipeline is built.
 
 docling-cvat-tools, which turns CVAT annotations into the gold (create-gt --benchmark CVAT), reads each page with the
 PDF backend's ``load_page``, but Docling 2.153's threaded docling-parse backend only offers ``iter_pages`` and fails
-every document. ``load_page`` is given back: the document's pages are parsed once, in order, and kept.
+every document. ``load_page`` is given back: the document's pages are parsed once, in order, and kept. It also
+falls back to OCR for a page whose text it rates as poor, and that OCR (ocrmac) runs on macOS only, so on Linux the
+whole document was dropped from the gold. The PDF's own text is always used instead, as everywhere else here.
 """
 
 from __future__ import annotations
@@ -71,10 +73,17 @@ def _allow_load_page() -> None:
     ThreadedDoclingParseDocumentBackend.load_page = load_page  # type: ignore[method-assign,assignment]
 
 
+def _trust_text_layer() -> None:
+    from docling.models.stages.page_preprocessing.page_preprocessing_model import PagePreprocessingModel
+
+    PagePreprocessingModel.rate_text_quality = lambda *_: 1.0  # type: ignore[method-assign,assignment]
+
+
 if __name__ == '__main__':
     _stub_removed_modules()
     _disable_ocr()
     _allow_load_page()
+    _trust_text_layer()
     from docling_eval.cli.main import app
 
     sys.argv[0] = 'docling-eval'
