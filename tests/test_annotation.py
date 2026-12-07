@@ -445,3 +445,39 @@ def test_gold_pictures_get_the_pdf_text_inside_them_that_no_other_item_holds(mak
     assert serialize_elements(document)['picture_text'] == {1: '0 5 10 2020 2021'}
     assert 1 not in serialize(document, 'body')  # nested in the picture: not body text
     assert add_picture_text(document, pdf) == 0  # once only
+
+
+def test_reviewed_gold_text_replaces_the_boxs_text_and_only_that_box(tmp_path: Path) -> None:
+    from annotation.gold_text import REVIEWED, apply_reviewed, key, reviewed
+
+    document = DoclingDocument(name='doc')
+    document.add_page(page_no=1, size=Size(width=100, height=100))
+    boxes = [BoundingBox(l=10, t=90, r=50, b=80), BoundingBox(l=10, t=70, r=50, b=60)]
+    for text, box in zip(('Figure 1. A Figure 2. B', 'Figure 2. B'), boxes, strict=True):
+        document.add_text(DocItemLabel.CAPTION, text, prov=ProvenanceItem(page_no=1, bbox=box, charspan=(0, 1)))
+    first = document.texts[0]
+    (tmp_path / REVIEWED).write_text(
+        json.dumps({'doc': 'h', 'page': 1, 'box': list(key('h', first)[2]), 'text': 'Figure 1. A'}) + '\n'
+    )
+
+    assert apply_reviewed('h', document, reviewed(Workspace(tmp_path))) == (1, 2)
+    assert [item.text for item in document.texts] == ['Figure 1. A', 'Figure 2. B']
+
+
+def test_transcriptions_are_merged_into_gold_text_once(tmp_path: Path) -> None:
+    from annotation.gold_text import REVIEW, REVIEWED, merge_transcriptions, reviewed
+
+    folder = tmp_path / REVIEW
+    (folder / 'out').mkdir(parents=True)
+    boxes = [{'doc': 'h', 'page': 1, 'box': [1.0, 2.0, 3.0, float(n)], 'image': f'h/p001_{n}.png', 'draft': d}
+             for n, d in enumerate(('right', 'infla- tion'))]  # fmt: skip
+    (folder / 'todo.jsonl').write_text(''.join(json.dumps(box) + '\n' for box in boxes))
+    (folder / 'out' / 'h.jsonl').write_text(
+        json.dumps({'image': 'h/p001_0.png', 'ok': True})
+        + '\n'
+        + json.dumps({'image': 'h/p001_1.png', 'text': 'inflation'})
+    )
+
+    assert merge_transcriptions(Workspace(tmp_path)) == 2
+    assert sorted(reviewed(Workspace(tmp_path)).values()) == ['inflation', 'right']
+    assert (tmp_path / REVIEWED).read_text().count('\n') == 2

@@ -42,6 +42,8 @@ data/annotation/               the dataset and its annotation workspace
   cvat/                          CVAT tasks; `annotation pull` exports to cvat/cvat_annotations/zips/cvat_pull.zip
   gold/                          the ground truth collected from CVAT
     gt_dataset/visualizations/     one <hash>_layout.html per document, to review the gold page by page
+  gold_text.jsonl                the gold's text, transcribed from the page images, one line per box (in git)
+  gold_review/                   `annotation text`: the boxes still to transcribe, with a crop of each
 configs/stage_1_1/             run configs generated for each variant
 outputs/docling_b0/            B0 run          (each run directory holds run.jsonl, settings.json,
 outputs/pypdf_default/         P0 run           one <doc>.json per document and evaluation/)
@@ -50,7 +52,8 @@ outputs/stage_1_1/logs/        one log per run config
 mlflow.db, mlruns/             the MLflow store
 ```
 
-`data/`, `outputs/`, `storage/` and the MLflow store are git-ignored.
+`data/`, `outputs/`, `storage/` and the MLflow store are git-ignored, except `data/annotation/gold_text.jsonl`: it
+is reviewed work that cannot be rebuilt by running a command, so it is committed.
 
 ## 1. Setup
 
@@ -87,7 +90,8 @@ uv sync --all-extras
 | Step                                                                  |             Linux             |                Windows                |
 | :-------------------------------------------------------------------- | :---------------------------: | :------------------------------------: |
 | Inventory, dataset, parse runs, scoring, MLflow, `annotation tasks` |              yes              | yes (parsing is faster on the GPU box) |
-| `annotation correct`, `upload`, `pull`, `where`, `paginate` |              yes              |                  yes                  |
+| `annotation correct`, `upload`, `pull`, `where`, `paginate`, `text` |              yes              |                  yes                  |
+| Transcribing the gold text (Claude Code)                              |              yes              |                  yes                  |
 | `annotation prepare` and `annotation collect`                     |              yes              |              **no**              |
 | Correcting annotations in CVAT                                        | in the browser, from anywhere |                                        |
 
@@ -183,34 +187,34 @@ The commands use two names. Change them everywhere in this section if either one
    `data/annotation/`; nothing reaches Windows until step c copies it.
 
    a. **Bring the box's code up to date**, if you changed it on Windows. Either commit and push it, then pull it on
-      the box:
+   the box:
 
-      ```powershell
-      ssh brllxaimlp02 'cd ~/document-parsing && git pull'
-      ```
+   ```powershell
+   ssh brllxaimlp02 'cd ~/document-parsing && git pull'
+   ```
 
-      or, to try it uncommitted, copy the changed files across:
+   or, to try it uncommitted, copy the changed files across:
 
-      ```powershell
-      scp src/annotation/gold.py src/annotation/cvat.py src/annotation/revisions.py brllxaimlp02:document-parsing/src/annotation/
-      ```
+   ```powershell
+   scp src/annotation/gold.py src/annotation/cvat.py src/annotation/revisions.py brllxaimlp02:document-parsing/src/annotation/
+   ```
 
-      Before a later `git pull` on the box, undo copied files with
-      `ssh brllxaimlp02 'cd ~/document-parsing && git checkout -- src/annotation'`, or the pull refuses to
-      overwrite them.
+   Before a later `git pull` on the box, undo copied files with
+   `ssh brllxaimlp02 'cd ~/document-parsing && git checkout -- src/annotation'`, or the pull refuses to
+   overwrite them.
 
    b. **Pull and collect on the box:**
 
-      ```powershell
-      ssh brllxaimlp02 'source ~/.annotation.env && cd ~/document-parsing && uv run --with cvat-sdk==2.84.0 python -m annotation pull && uv run python -m annotation collect'
-      ```
+   ```powershell
+   ssh brllxaimlp02 'source ~/.annotation.env && cd ~/document-parsing && uv run --with cvat-sdk==2.84.0 python -m annotation pull && uv run python -m annotation collect'
+   ```
 
    c. **Copy the new pull and gold back to Windows** (the visualizations are in the gold folder):
 
-      ```powershell
-      scp brllxaimlp02:document-parsing/data/annotation/cvat/cvat_annotations/zips/cvat_pull.zip data\annotation\cvat\cvat_annotations\zips\
-      scp -r brllxaimlp02:document-parsing/data/annotation/gold data\annotation\
-      ```
+   ```powershell
+   scp brllxaimlp02:document-parsing/data/annotation/cvat/cvat_annotations/zips/cvat_pull.zip data\annotation\cvat\cvat_annotations\zips\
+   scp -r brllxaimlp02:document-parsing/data/annotation/gold data\annotation\
+   ```
 
    An `scp` path without a leading `/` is relative to your home directory on the box.
 5. **Open the gold visualizations in your browser on Windows.** Serve them on the box and forward the port with
@@ -427,9 +431,11 @@ task_01  holdout+screen   20 pages from 4 documents
      in the middle of the page) and side watermarks (`Prepared for X`). Label these `text`, or `page_header` /
      `page_footer` when they sit in that margin. `BACKGROUND` is only for pure decoration with no PDF text: cover
      photos, banners, ornamental shapes.
-   - **Only text the PDF holds gets a text box.** The gold text comes from the PDF's text layer, and B0 has OCR
-     off. Text drawn as graphics (a tagline beside a logo) cannot be selected in a PDF viewer: leave it unboxed, or
-     box it as part of the logo picture, not as text.
+   - **Only text the PDF holds gets a text box.** B0 has OCR off, so text drawn as graphics (a tagline beside a
+     logo, which cannot be selected in a PDF viewer) is out of scope: leave it unboxed, or box it as part of the logo
+     picture, not as text.
+   - **Draw each box around the whole block.** The gold text is transcribed from what the box covers (below), so a
+     box that cuts off a line also cuts that line out of the gold.
 4. **Mark each job completed once you have checked it** (the job's state, in its menu or in the task's job list).
    `annotation pull` exports only documents whose pages are all in completed jobs, so nothing unchecked reaches
    the gold. Any box left uncorrected in a completed job counts as gold.
@@ -460,6 +466,53 @@ compared against the same gold.
 To export by hand instead, export a task or job as **CVAT for images 1.1** (annotations only, no images) into
 `zips/`. Any zip name works, and each page is matched to its task by its image name.
 
+### Transcribe the gold text (after each collect)
+
+CVAT gives the gold its boxes, labels and reading order, but the text of each box comes from docling-parse, the PDF
+backend that B0 itself uses. Scored against that text, B0 would get credit for its own mistakes, and an E1 backend
+that reads the page better would lose points. That text is also sometimes plainly wrong:
+- side-by-side figure captions merged into both boxes
+- hidden link and chart text read into paragraphs ("(Figure 7 1w FX perfomanc - tul vs xd)")
+- words split by letter spacing ("posit ioning") or left broken at line ends ("infla- tion")
+- broken characters, up to a whole document whose font has no Unicode mapping (`�` on every page)
+
+So the text of every box is transcribed from the page image, once, in a Claude Code session, and kept in
+`data/annotation/gold_text.jsonl`. When the gold is loaded for scoring, that text replaces docling-parse's.
+
+```bash
+uv run python -m annotation text
+```
+
+- **What `text` writes.** It lists every box not transcribed yet in `gold_review/todo.jsonl`, with a crop of each
+  box (one folder per document). Each entry carries docling-parse's text as a draft. Checking all 4,941 boxes of 40
+  documents takes about two minutes.
+- **Transcribing.** In Claude Code, ask for the boxes in `gold_review/todo.jsonl` to be transcribed. Claude reads
+  each crop against its draft, following the transcription rules in
+  [gold_text.py](src/annotation/gold_text.py), and writes `gold_review/out/<name>.jsonl`. Each line names a box's
+  image and gives either `"ok": true` (the draft is right) or the box's true `"text"`. A large to-do list is split
+  across subagents by document. Expect about two minutes per 50 boxes for each agent.
+- **Merging.** The next `annotation text` adds everything in `gold_review/out/` to `gold_text.jsonl`, then lists
+  what is left. **Don't run it while a transcription is in progress**: it rebuilds `gold_review/`, removing the
+  crops being read.
+- **Only new boxes come up.** Transcriptions are keyed by document, page and box, so the gold can grow batch by
+  batch without redoing anything. A box moved or redrawn in CVAT gets a new key and comes up again.
+- **Commit `gold_text.jsonl`** after each merge. It is the one file in `data/` under version control. When you score
+  on the Linux box, pull the repository there too, so scoring sees the transcriptions.
+- **Boxes drawn wrong.** A box that cuts off its text or holds two blocks is transcribed as drawn, and gets a
+  `"note"` in the agent's output. Fix those boxes in CVAT (next section), then pull, collect and run `text` again.
+
+Until every box is transcribed, loading the gold warns `N of M gold boxes keep docling-parse text`. Those boxes keep
+docling-parse's text when scored.
+
+Conventions, in full in [gold_text.py](src/annotation/gold_text.py):
+- The text is what the page shows inside the box, and nothing invisible or outside the box.
+- Words broken at a line end are joined ("inflation"). A hyphenated word keeps its hyphen ("near-term"), and a
+  hanging hyphen stays ("short- to medium-term").
+- Superscript ordinals and subscripts join their word ("80th", "X1"). Footnote markers stay a separate token
+  ("report 1").
+- The page's own typos are kept.
+- Quote style and spacing around punctuation are left as docling-parse wrote them, because scoring compares words.
+
 ### Review the gold and fix pages
 
 `collect` also writes one visualization per document, `gold/gt_dataset/visualizations/<hash>_layout.html`. The file
@@ -485,7 +538,7 @@ To fix a page you find wrong:
    not the source's. `where` maps one to the other with `cvat/cvat_overview.json`, and accepts either.
 2. Open the link, reopen the job, fix the page and complete the job again.
 3. `annotation pull`, then `annotation collect`, then reload the visualization. From Windows, also copy the gold
-   back (section 1, step 4c).
+   back (section 1, step 4c). If you changed boxes, run `annotation text` and transcribe the boxes it lists.
 
 For a fix that applies across many documents (a label rule, say), add it to
 [corrections.py](src/annotation/corrections.py) for tasks not yet uploaded, or push it into CVAT as a revision
@@ -779,6 +832,7 @@ Without the file, comparisons are over all pages only, and `experiments log` say
 | `cvat-sdk is not installed`                                   | Run `upload`, `pull` and `where` with `uv run --with cvat-sdk==2.84.0 python -m annotation ...`     |
 | `pull` reports a document as open after you completed its job | Another of its pages is in a job still open: `annotation where <hash>` shows each page's job state        |
 | `document ... appears twice` (scoring)                        | An earlier collect left files behind: delete `data/annotation/gold/` and run `annotation collect` again |
+| `N of M gold boxes keep docling-parse text`                   | Run `annotation text` and transcribe the boxes it lists (section 4, "Transcribe the gold text")       |
 | `no GPU has 50% of its memory free`                           | Wait, lower `--min-free`, or pass `--gpus`                                                              |
 | `holds a run with other settings`                             | A config changed under an existing directory; see section 11                                                |
 | `... has no option ...` (at parse time)                       | A wrong option path under `overrides:` in the spec                                                        |

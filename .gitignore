@@ -5,7 +5,10 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 .ruff_cache/
-data/
+data/*
+!data/annotation/
+data/annotation/*
+!data/annotation/gold_text.jsonl
 outputs/
 probing/
 storage/

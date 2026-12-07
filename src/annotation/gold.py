@@ -49,15 +49,26 @@ def load_gold(workspace: Workspace) -> dict[str, Gold]:
     docling-eval names a record by file stem (the hash_id) or by the truncated file's content hash depending on the
     stage, so both are matched.
     """
+    from .gold_text import apply_reviewed, reviewed
+
     gold: dict[str, Gold] = {}
+    texts = reviewed(workspace)
+    transcribed = boxes = 0
     for hash_id, document in _records(workspace):
         gold[hash_id] = document
         pdf = workspace.pdfs / f'{hash_id}.pdf'
         if pdf.is_file():
             drop_hidden_text(document, pdf)
+            done, total = apply_reviewed(hash_id, document, texts)  # transcribed from the page (gold_text.py)
+            transcribed, boxes = transcribed + done, boxes + total
             add_picture_text(document, pdf)
         else:
             logger.warning("%s: no %s to read its pictures' text from", hash_id, pdf)
+    if transcribed < boxes:
+        logger.warning(
+            '%d of %d gold boxes keep docling-parse text, not transcribed yet: run `annotation text`',
+            boxes - transcribed, boxes,
+        )  # fmt: skip
     return gold
 
 

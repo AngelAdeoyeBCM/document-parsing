@@ -10,6 +10,7 @@
    job completed once checked
 3. annotation pull [dataset]      the documents whose jobs are all completed, into cvat/cvat_annotations/zips/
    annotation collect [dataset]   the ground-truth parquet that `evaluation score` reads
+   annotation text [dataset]      the boxes not transcribed from the page image yet (gold_text.py)
 
    annotation push [dataset] --revise <name>   a systematic revision of the annotations in CVAT (annotation/revisions.py)
 
@@ -119,6 +120,12 @@ def _arguments() -> argparse.ArgumentParser:
     collecting = commands.add_parser('collect', help='turn the CVAT exports into the ground-truth parquet')
     collecting.add_argument('dataset', type=Path, nargs='?', default=DEFAULT_WORKSPACE)
     collecting.set_defaults(handler=_collect)
+
+    texting = commands.add_parser(
+        'text', help='the gold boxes not transcribed from the page image yet, with a crop of each, into gold_review/'
+    )
+    texting.add_argument('dataset', type=Path, nargs='?', default=DEFAULT_WORKSPACE)
+    texting.set_defaults(handler=_text)
 
     paging = commands.add_parser(
         'paginate', help='page navigation for gold visualizations made before collect added it'
@@ -243,6 +250,20 @@ def _where(args: argparse.Namespace) -> int:
 
 def _collect(args: argparse.Namespace) -> int:
     logger.info('ground truth written to %s', collect(Workspace(args.dataset)))
+    return 0
+
+
+def _text(args: argparse.Namespace) -> int:
+    from .gold import load_gold
+    from .gold_text import REVIEW, REVIEWED, merge_transcriptions, write_review
+
+    workspace = Workspace(args.dataset)
+    logger.info('%d transcriptions added to %s', merge_transcriptions(workspace), workspace.root / REVIEWED)
+    boxes, done, todo = write_review(workspace, load_gold(workspace))
+    logger.info(
+        '%d boxes with text, %d transcribed, %d to transcribe: %s; transcriptions go in %s',
+        boxes, done, len(todo), workspace.root / REVIEW / 'todo.jsonl', workspace.root / REVIEW / 'out',
+    )  # fmt: skip
     return 0
 
 
