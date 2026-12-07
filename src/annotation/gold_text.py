@@ -8,8 +8,10 @@ docling's text comes along as a draft only. Transcriptions go in ``gold_review/o
 ``annotation text`` adds them to ``gold_text.jsonl`` before listing what is left.
 
 Transcription rules, so that every box follows the same conventions:
-- the text the page shows inside the box, lines joined by single spaces; nothing outside the box, nothing invisible
-  (hidden link targets, chart labels behind the text), nothing the draft has that the image doesn't
+- the text the page shows inside the box, lines joined by single spaces, including text drawn as graphics that the
+  PDF's text layer lacks (a caption's 'Figure 3' label): no run can extract it with OCR off, which lowers every run
+  alike and leaves the comparisons with B0 unchanged; nothing outside the box, nothing invisible (hidden link
+  targets, chart labels behind the text), nothing the draft has that the image doesn't
 - a word broken by a hyphen at a line end is joined ('infla-' 'tion': 'inflation'); a hyphenated word broken at its
   hyphen keeps it ('near-' 'term': 'near-term'); a hanging hyphen stays ('short- to medium-term')
 - superscript ordinals and subscripts join their word ('80th', 'X1'); footnote markers are a separate token

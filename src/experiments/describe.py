@@ -10,11 +10,15 @@ from .results import ArmResult
 from .spec import Experiment, Spec
 
 STATISTICS = (
-    'Pages are the unit. Each row is paired with the control on the same pages, and the difference is the mean of '
-    '(row − control) over pages. The 95% interval comes from 2000 bootstrap resamples of documents, because '
-    "pages of one document are not independent. Better / worse / tie count pages, using each metric's direction. "
-    '✓ marks an interval entirely on the better side, ✗ one entirely on the worse side.'
+    'Every row is compared with the control (B0) on the same pages. A **gain** is the mean of (row − control) over '
+    'pages, turned so that **positive is always better**: in percentage points (pp) for rates (a loss rate going '
+    "from 10% to 8% gains +2.0 pp) and in % of the control's mean for time. The 95% interval comes from 2000 "
+    'bootstrap resamples of documents, because pages of one document are not independent. **✓ beats B0**: the '
+    "interval is above zero and the gain is bigger than the noise floor, how far B0's own re-run (E0) strays from "
+    'it. **✗ worse than B0**: the same on the other side. **· no clear change**: anything else.'
 )
+UNITS = {'share': 'pp', 'seconds': '%'}
+MARKS = {'better': '✓', 'worse': '✗', 'same': '·'}
 
 
 def overview_name(spec: Spec) -> str:
@@ -36,6 +40,7 @@ def stage_overview(spec: Spec) -> str:
     return _join([
         f'# Stage {spec.stage}: {spec.title}',
         spec.aim,
+        '**Results:** open the run `dashboard` in this experiment, then `dashboard.html` under Artifacts.',
         _pairs([
             ('Spec', _code(spec.path.as_posix())),
             ('Base config', _code(spec.base_config.as_posix())),
@@ -91,21 +96,18 @@ def experiment_description(spec: Spec, experiment: Experiment, results: Sequence
         '### Means',
         _table(
             ['row', 'role', *metrics],
-            [[_code(r.arm.name), r.arm.role, *(_num(r.means.get(m)) for m in metrics)] for r in results],
+            [[_code(r.arm.name), r.arm.role, *(_mean(spec, m, r.means.get(m)) for m in metrics)] for r in results],
         ),
-        '### Difference from the control',
+        '### Gain over the control (positive = better)',
         _table(
             ['row', *metrics],
-            [[_code(r.arm.name), *(_interval(r.overall(m)) for m in metrics)] for r in results if r.comparison],
+            [[_code(r.arm.name), *(_gain(spec, r.overall(m)) for m in metrics)] for r in results if r.comparison],
         ),
     ])  # fmt: skip
 
 
 def run_description(spec: Spec, experiment: Experiment, result: ArmResult) -> str:
-    rows = [
-        [r['metric'], r['stratum'], _interval(r), r['better'], r['worse'], r['tie'], r['pages'], r['documents']]
-        for r in result.comparison
-    ]
+    rows = [[r['metric'], r['stratum'], _gain(spec, r), r['pages'], r['documents']] for r in result.comparison]
     parts = [
         f'**{result.arm.role}** {_code(result.arm.name)} in {experiment.id} · {experiment.title}',
         f'Run directory: {_code(result.arm.run_dir.as_posix())}',
@@ -113,8 +115,8 @@ def run_description(spec: Spec, experiment: Experiment, result: ArmResult) -> st
     ]
     if rows:
         parts += [
-            f'### Difference from the control ({spec.split_of(experiment)} split)',
-            _table(['metric', 'stratum', 'diff [95% CI]', 'better', 'worse', 'tie', 'pages', 'documents'], rows),
+            f'### Gain over the control, by stratum ({spec.split_of(experiment)} split)',
+            _table(['metric', 'stratum', 'gain [95% CI]', 'pages', 'documents'], rows),
         ]
     return _join(parts)
 
@@ -141,15 +143,18 @@ def _metrics(metrics: dict) -> str:
     return _table(['target', 'column', 'metric', 'better', 'needs gold', 'definition'], rows)
 
 
-def _interval(row: dict | None) -> str:
+def _gain(spec: Spec, row: dict | None) -> str:
+    """``+2.1 pp [+0.8, +3.4] ✓``: the gain, its interval and its verdict."""
     if row is None:
         return 'n/a'
-    mark = {'better': ' ✓', 'worse': ' ✗'}.get(row['significant'], '')
-    return f'{row["diff"]:+.4f} [{row["low"]:+.4f}, {row["high"]:+.4f}]{mark}'
+    unit = UNITS[spec.info(row['metric']).unit]
+    return f'{row["gain"]:+.1f} {unit} [{row["low"]:+.1f}, {row["high"]:+.1f}] {MARKS[row["verdict"]]}'
 
 
-def _num(value: float | None) -> str:
-    return 'n/a' if value is None else f'{value:.4f}'
+def _mean(spec: Spec, metric: str, value: float | None) -> str:
+    if value is None:
+        return 'n/a'
+    return f'{100 * value:.1f}%' if spec.info(metric).unit == 'share' else f'{value:.3f}'
 
 
 def _code(value: object) -> str:

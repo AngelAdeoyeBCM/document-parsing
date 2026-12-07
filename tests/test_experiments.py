@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -10,7 +11,8 @@ import yaml
 from evaluation.score import EVALUATION_DIR, write_csv
 from experiments import Spec
 from experiments.describe import experiment_description, stage_overview
-from experiments.results import _orient, evaluate
+from experiments.results import ArmResult, _orient, evaluate, judge, noise_floor
+from experiments.spec import MetricInfo
 
 
 def _write_yaml(path: Path, raw: dict) -> Path:
@@ -112,11 +114,32 @@ def _row(metric: str, diff: float, low: float, high: float, stratum: str = 'all'
     return {'metric': metric, 'stratum': stratum, 'documents': '2', 'pages': '3', 'diff': diff, 'low': low, 'high': high} | counts  # fmt: skip
 
 
-def test_differences_are_oriented_by_the_metrics_direction() -> None:
-    loss = _orient(_row('body.loss', -0.02, -0.03, -0.01), 'lower')
-    assert (loss['significant'], loss['better'], loss['worse'], loss['tie']) == ('better', 2, 1, 0)
-    assert _orient(_row('body.loss', 0.0, -0.01, 0.01), 'lower')['significant'] == ''
-    assert _orient(_row('body.separation', 0.1, 0.05, 0.2), 'higher')['significant'] == 'better'
+def test_differences_become_gains_where_positive_is_better() -> None:
+    loss = _orient(_row('body.loss', -0.02, -0.03, -0.01), MetricInfo('body.loss', 'Loss'), 0.1)
+    assert loss['gain'] == pytest.approx(2.0) and (loss['low'], loss['high']) == pytest.approx((1.0, 3.0))
+    assert loss['verdict'] == 'better'
+    assert _orient(_row('body.loss', 0.0, -0.01, 0.01), MetricInfo('body.loss', 'Loss'), 0.1)['verdict'] == 'same'
+    f1 = _orient(_row('layout.f1', -0.1, -0.2, -0.05), MetricInfo('layout.f1', 'F1', better='higher'), 0.8)
+    assert f1['gain'] == pytest.approx(-10.0) and f1['verdict'] == 'worse'
+    time = _orient(_row('seconds', 0.5, 0.25, 0.75), MetricInfo('seconds', 'Time', unit='seconds'), 2.0)
+    assert time['gain'] == pytest.approx(-25.0) and (time['low'], time['high']) == pytest.approx((-37.5, -12.5))
+
+
+def test_gains_inside_the_noise_floor_are_the_same() -> None:
+    def result(role: str, *rows: dict) -> ArmResult:
+        return ArmResult(arm=SimpleNamespace(role=role), status='ok', comparison=list(rows))
+
+    def gain(gain: float, low: float, high: float, stratum: str = 'all') -> dict:
+        return {'metric': 'body.loss', 'stratum': stratum, 'gain': gain, 'low': low, 'high': high}
+
+    rerun = [
+        result('variant', gain(0.3, -0.2, 0.8), gain(5.0, -9.0, 9.0, 'tables')),
+        result('reference', gain(9, 8, 10)),
+    ]
+    assert noise_floor(rerun) == {'body.loss': 0.8}  # the re-run's overall interval only
+    results = [result('variant', gain(0.6, 0.1, 1.1), gain(2.0, 1.0, 3.0), gain(-2.0, -3.0, -1.0))]
+    judge(results, noise_floor(rerun))
+    assert [row['verdict'] for row in results[0].comparison] == ['same', 'better', 'worse']
 
 
 def _fake_run(run_dir: Path, loss: list[float], config: dict) -> None:
@@ -150,7 +173,7 @@ def test_runs_scored_before_the_gold_changed_are_scored_again(spec_path: Path) -
 
 def test_log_experiment_to_mlflow(spec_path: Path, tmp_path: Path, monkeypatch) -> None:
     mlflow = pytest.importorskip('mlflow')
-    from experiments.tracking import log_experiment, log_overview
+    from experiments.tracking import log_dashboard, log_experiment
 
     spec = Spec.load(spec_path)
     e1 = spec.experiments[0]
@@ -172,7 +195,7 @@ def test_log_experiment_to_mlflow(spec_path: Path, tmp_path: Path, monkeypatch) 
     monkeypatch.setenv('MLFLOW_ALLOW_FILE_STORE', 'true')
     for _ in range(2):  # logging again replaces the runs
         experiment_id = log_experiment(spec, e1, results)
-    log_overview(spec)
+        log_dashboard(spec, [(e1, results)])
 
     client = mlflow.MlflowClient()
     assert client.get_experiment(experiment_id).name == 'stage-1.1/E1 Backend'
@@ -180,13 +203,17 @@ def test_log_experiment_to_mlflow(spec_path: Path, tmp_path: Path, monkeypatch) 
     runs = {run.info.run_name: run for run in client.search_runs([experiment_id])}
     assert set(runs) == {'p0', 'b0', 'pypdfium2'}
     logged = runs['pypdfium2'].data
-    assert logged.tags['role'] == 'variant' and 'verdict' not in logged.tags
+    assert logged.tags['role'] == 'variant' and logged.tags['verdict/body.loss'] == 'better'
     assert logged.params['iv.backend'] == 'pypdfium2' and runs['b0'].data.params['iv.backend'] == 'docling_parse'
     assert runs['p0'].data.params['iv.backend'] == 'n/a'
-    assert logged.metrics['diff/body.loss'] == pytest.approx(-0.25 / 3) and logged.metrics['better/body.loss'] == 3
+    assert logged.metrics['gain/body.loss'] == pytest.approx(25 / 3)  # pp: the loss fell by 8.3 points
     artifacts = {item.path for item in client.list_artifacts(runs['pypdfium2'].info.run_id)}
     assert {'evaluation', 'config.yaml', 'comparison.json'} <= artifacts
-    assert mlflow.get_experiment_by_name('stage-1.1/00 overview') is not None
+    overview = mlflow.get_experiment_by_name('stage-1.1/00 overview')
+    dashboards = client.search_runs([overview.experiment_id])
+    assert [run.info.run_name for run in dashboards] == ['dashboard']  # logging again replaces it
+    charts = {item.path for item in client.list_artifacts(dashboards[0].info.run_id)}
+    assert charts == {'dashboard.html', 'scoreboard.png', 'E1.png'}
 
 
 def test_free_gpus_are_those_with_room_most_free_first(monkeypatch) -> None:

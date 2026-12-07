@@ -431,9 +431,10 @@ task_01  holdout+screen   20 pages from 4 documents
      in the middle of the page) and side watermarks (`Prepared for X`). Label these `text`, or `page_header` /
      `page_footer` when they sit in that margin. `BACKGROUND` is only for pure decoration with no PDF text: cover
      photos, banners, ornamental shapes.
-   - **Only text the PDF holds gets a text box.** B0 has OCR off, so text drawn as graphics (a tagline beside a
-     logo, which cannot be selected in a PDF viewer) is out of scope: leave it unboxed, or box it as part of the logo
-     picture, not as text.
+   - **Text drawn as graphics.** A tagline beside a logo, which cannot be selected in a PDF viewer, is part of the
+     logo: box it with the logo picture, not as text. Inside a text box, such as a caption whose "Figure 3" label is
+     drawn as a graphic, it stays in the gold text. With OCR off no run can extract it, so it lowers every run alike
+     and leaves the comparisons with B0 unchanged; Stage 1.2 (OCR) will score it.
    - **Draw each box around the whole block.** The gold text is transcribed from what the box covers (below), so a
      box that cuts off a line also cuts that line out of the gold.
 4. **Mark each job completed once you have checked it** (the job's state, in its menu or in the task's job list).
@@ -671,7 +672,8 @@ For each experiment this:
    writing `<run>/evaluation/` (`pages.csv`, `metrics.json`, `params.json`);
 2. compares every row with B0 on the same pages, with a 95% bootstrap interval that resamples documents;
 3. logs one MLflow experiment, `stage-1.1/<id> <title>`, with one MLflow run per row. Logging again replaces the
-   earlier runs, so nothing is duplicated.
+   earlier runs, so nothing is duplicated;
+4. redraws the dashboard (section 7) from every experiment that is ready, not only the ones named.
 
 Run it whenever there are new runs or new gold. Before any gold is collected it logs the gold-free metrics only.
 
@@ -691,21 +693,45 @@ Then open [http://localhost:5000](http://localhost:5000). If the UI runs on the 
 ssh -L 5000:localhost:5000 brllxaimlp02
 ```
 
-What you will find:
+**Start with the dashboard.** In `stage-1.1/00 overview`, open the run `dashboard`, then `dashboard.html` under
+Artifacts. Every log redraws it from all the experiments. It has two kinds of chart, and every cell is drawn the same
+way:
+
+- **Scoreboard**: one row per variant of every experiment (the references on top), one column per metric, grouped
+  by target (A text quality, B layout, C serializer, then time). This answers "which levers beat B0, and on what?"
+- **One chart per experiment**: each row's metrics against the strata (all pages, multi-column, table-heavy, ...).
+  This answers "on which documents does the gain come from?"
+
+Each cell shows the **gain over B0** and, below it, its 95% interval:
+
+| | |
+|---|---|
+| **Gain** | The mean of (row − B0) over the same pages, turned so that **positive is always better**. For rates it is in percentage points (pp): a loss rate going from 10% to 8% gains +2.0 pp. For time it is in % of B0's mean: −20% is 20% slower. |
+| **Green: beats B0** | The interval is above zero **and** the gain is bigger than the noise floor. |
+| **Red: worse than B0** | The same on the other side. |
+| **Grey: no clear change** | Anything else. |
+| **Blank** | That experiment does not measure the metric. |
+
+The **noise floor** is how far B0's own re-run (E0) strays from B0: per metric, the largest end of E0's interval.
+It is set by `noise: E0` in the spec. A gain inside it could be run-to-run noise, so it stays grey even if its
+interval clears zero. E0's own cells are therefore always grey. Until E0 is parsed there is no floor, and any
+interval clear of zero counts.
+
+The rest of MLflow:
 
 - **`stage-1.1/00 overview`**: the description holds the stage's aim, every experiment with its winner, and the
   metric definitions.
 - **`stage-1.1/E<n> ...`**, one per experiment. Its description holds the question, what each row changes, the
-  settings held fixed, a table of means and a table of differences from B0.
-- **Each row** (MLflow run) has tags `role` (`reference`, `control`, `variant`) and `row`. It logs:
-  - the metric means (e.g. `layout.f1`, `body.loss`);
-  - the difference from B0 (`diff/<metric>`, with `diff_low/` and `diff_high/` for the interval);
-  - page counts (`better/`, `worse/`, `tie/`);
-  - its full evaluation folder and config as artifacts, and the per-stratum comparison as `comparison.json`.
+  settings held fixed, a table of means (rates in %) and a table of gains over B0, such as `+2.1 pp [+0.8, +3.4] ✓`
+  (✓ beats B0, ✗ worse, · no clear change).
+- **Each row** (MLflow run) has tags `role` (`reference`, `control`, `variant`), `row` and `verdict/<metric>`
+  (`better`, `worse`, `same`). It logs:
+  - the metric means (e.g. `layout.f1`, `body.loss`), as shares;
+  - the gain over B0 on all pages, `gain/<metric>`, in the units above. Sort or chart the run table by it;
+  - its full evaluation folder and config as artifacts, and the gain per stratum as `comparison.json`.
 
-Reading the differences: ✓ marks an interval entirely on the better side, ✗ one entirely on the worse side. Each
-metric's direction is taken into account, so for `body.loss` a negative difference is better. Compare against E0: a
-difference no bigger than B0's difference from its own re-run is noise.
+To compare rows by hand in the run table, filter with `tags.verdict/body.loss = 'better'` or sort by
+`gain/body.loss`.
 
 **Do not look at the held-out results before E6.** E0 to E5 show screening results only, but each row's
 `evaluation/metrics.json` artifact also holds `holdout/...` means. Leave those unopened until the final choice is

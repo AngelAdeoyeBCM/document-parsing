@@ -1,7 +1,8 @@
 """Log a stage's experiments to MLflow: one MLflow experiment per experiment, one MLflow run per row.
 
 The description of each experiment and run (``mlflow.note.content``) is the markdown from ``describe.py``.
-Re-logging a run directory replaces its earlier MLflow run, so the table never shows duplicates.
+Re-logging a run directory replaces its earlier MLflow run, so the table never shows duplicates. The overview
+experiment holds one ``dashboard`` run whose artifacts are the charts of ``charts.py``, all in ``dashboard.html``.
 """
 
 from __future__ import annotations
@@ -53,7 +54,7 @@ def log_experiment(spec: Spec, experiment: Experiment, results: Sequence[ArmResu
             NOTE: run_description(spec, experiment, result),
         }
         with mlflow.start_run(experiment_id=experiment_id, run_name=arm.name):
-            mlflow.set_tags(tags)
+            mlflow.set_tags(tags | {f'verdict/{r["metric"]}': r['verdict'] for r in _overall(result)})
             mlflow.log_params({**result.params, **{f'iv.{key}': options.get(key, missing) for key in changed}})
             mlflow.log_metrics(_metrics(result))
             mlflow.log_artifacts(str(arm.run_dir / EVALUATION_DIR), artifact_path=EVALUATION_DIR)
@@ -70,13 +71,32 @@ def log_experiment(spec: Spec, experiment: Experiment, results: Sequence[ArmResu
     return experiment_id
 
 
+def log_dashboard(spec: Spec, experiments: Sequence[tuple[Experiment, Sequence[ArmResult]]]) -> str:
+    """Replace the overview's ``dashboard`` run: the scoreboard and each experiment's chart, as PNGs and as one page."""
+    import mlflow
+
+    from .charts import dashboard_html, experiment_chart, scoreboard
+
+    experiment_id = log_overview(spec)
+    client = mlflow.MlflowClient()
+    for old in client.search_runs([experiment_id], "tags.dashboard = 'true'"):
+        client.delete_run(old.info.run_id)
+    charts = {'scoreboard': ('Scoreboard: every variant against B0', spec.aim, scoreboard(spec, experiments))}
+    for e, results in experiments:
+        if any(r.comparison for r in results):
+            charts[e.id] = (f'{e.id} · {e.title}', e.question, experiment_chart(spec, e, results))
+    with mlflow.start_run(experiment_id=experiment_id, run_name='dashboard') as run:
+        mlflow.set_tags({'dashboard': 'true', NOTE: 'Open **dashboard.html** under Artifacts: every gain over B0.'})
+        for name, (_, _, figure) in charts.items():
+            mlflow.log_figure(figure, f'{name}.png')
+        mlflow.log_text(dashboard_html(spec, list(charts.values())), 'dashboard.html')
+    return run.info.run_id
+
+
 def _metrics(result: ArmResult) -> dict[str, float]:
-    """Means, then the overall difference from the control: ``diff/<m>``, ``diff_low/<m>``, ``diff_high/<m>`` and
-    page counts. No key nests under another (``diff/<m>/low``), which a file store cannot hold."""
-    metrics = dict(result.means)
-    for row in result.comparison:
-        if row['stratum'] == 'all':
-            m = row['metric']
-            metrics |= {f'diff/{m}': row['diff'], f'diff_low/{m}': row['low'], f'diff_high/{m}': row['high']}
-            metrics |= {f'{count}/{m}': row[count] for count in ('better', 'worse', 'tie')}
-    return metrics
+    """Means, then each metric's gain over the control (``gain/<m>``, positive = better; see results.py)."""
+    return dict(result.means) | {f'gain/{row["metric"]}': row['gain'] for row in _overall(result)}
+
+
+def _overall(result: ArmResult) -> list[dict]:
+    return [row for row in result.comparison if row['stratum'] == 'all']

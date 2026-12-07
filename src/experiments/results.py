@@ -1,13 +1,16 @@
 """Each run of an experiment against its control, on the experiment's split.
 
-Comparisons reuse ``evaluation.compare_runs``: paired pages, 95% bootstrap interval resampling documents. Counts
-are turned from higher/lower into better/worse with the metric's direction.
+Comparisons reuse ``evaluation.compare_runs``: paired pages, 95% bootstrap interval resampling documents. Each
+difference becomes a *gain*: positive is better whatever the metric's direction, in percentage points for a share
+(a loss rate going from 10% to 8% gains +2.0) and in % of the control's mean for time. A gain is ``better`` or
+``worse`` when its interval excludes zero and it is bigger than the noise floor (``noise_floor``), else ``same``.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+import math
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -15,7 +18,7 @@ from typing import Any
 from evaluation import EVALUATION_DIR, compare_runs
 from evaluation.score import read_csv
 
-from .spec import Arm, Experiment, Spec
+from .spec import Arm, Experiment, MetricInfo, Spec
 
 
 @dataclass
@@ -63,34 +66,66 @@ def evaluate(
         evaluation = arm.run_dir / EVALUATION_DIR
         means = json.loads((evaluation / 'metrics.json').read_text(encoding='utf-8'))
         prefix = '' if split == 'all' else f'{split}/'
-        result = ArmResult(
-            arm,
-            'ok',
-            params=json.loads((evaluation / 'params.json').read_text(encoding='utf-8')),
-            means={m: means[prefix + m] for m in metrics if prefix + m in means},
+        results.append(
+            ArmResult(
+                arm,
+                'ok',
+                params=json.loads((evaluation / 'params.json').read_text(encoding='utf-8')),
+                means={m: means[prefix + m] for m in metrics if prefix + m in means},
+            )
         )
-        if arm.role != 'control' and control.parsed and arm.run_dir != control.run_dir:
+    control_means = next((r.means for r in results if r.arm.role == 'control'), {})
+    for result in results:
+        arm = result.arm
+        if result.status == 'ok' and arm.role != 'control' and control.parsed and arm.run_dir != control.run_dir:
             path = compare_runs(control.run_dir, arm.run_dir, metrics, None if split == 'all' else split, strata, seed)
-            result.comparison = [_orient(row, spec.info(row['metric']).better) for row in read_csv(path)]
-        results.append(result)
+            result.comparison = [
+                _orient(row, spec.info(row['metric']), control_means.get(row['metric'])) for row in read_csv(path)
+            ]
     return results
 
 
-def _orient(row: dict[str, str], better: str) -> dict[str, Any]:
-    """Compare-CSV row with numbers; ``significant`` says whether the interval excludes zero, and on which side."""
-    sign = 1 if better == 'higher' else -1
-    diff, low, high = (float(row[key]) for key in ('diff', 'low', 'high'))
-    gain_low, gain_high = sorted((sign * low, sign * high))
-    return {
+def noise_floor(results: Sequence[ArmResult]) -> dict[str, float]:
+    """Per metric, how far re-runs of the control stray from it: the largest end of their intervals."""
+    noise: dict[str, float] = {}
+    for result in results:
+        for row in result.comparison:
+            if result.arm.role == 'variant' and row['stratum'] == 'all':
+                noise[row['metric']] = max(noise.get(row['metric'], 0.0), abs(row['low']), abs(row['high']))
+    return noise
+
+
+def judge(results: Sequence[ArmResult], noise: dict[str, float]) -> None:
+    """Set each comparison's verdict, counting gains no bigger than the noise floor as ``same``."""
+    for result in results:
+        for row in result.comparison:
+            row['verdict'] = _verdict(row, noise.get(row['metric'], 0.0))
+
+
+def _orient(row: dict[str, str], info: MetricInfo, control_mean: float | None) -> dict[str, Any]:
+    """Compare-CSV row as a gain with its interval (see the module docstring), and its verdict without noise."""
+    sign = 1 if info.better == 'higher' else -1
+    if info.unit == 'share':
+        scale = 100.0
+    else:
+        scale = 100.0 / control_mean if control_mean else math.nan
+    gain = sign * scale * float(row['diff'])
+    low, high = sorted(sign * scale * float(row[key]) for key in ('low', 'high'))
+    oriented = {
         'metric': row['metric'],
         'stratum': row['stratum'],
         'documents': int(row['documents']),
         'pages': int(row['pages']),
-        'diff': diff,
+        'gain': gain,
         'low': low,
         'high': high,
-        'significant': 'better' if gain_low > 0 else 'worse' if gain_high < 0 else '',
-        'better': int(row['higher' if sign > 0 else 'lower']),
-        'worse': int(row['lower' if sign > 0 else 'higher']),
-        'tie': int(row['equal']),
     }
+    return oriented | {'verdict': _verdict(oriented, 0.0)}
+
+
+def _verdict(row: dict[str, Any], noise: float) -> str:
+    if row['low'] > 0 and row['gain'] > noise:
+        return 'better'
+    if row['high'] < 0 and -row['gain'] > noise:
+        return 'worse'
+    return 'same'

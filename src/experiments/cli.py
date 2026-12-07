@@ -127,8 +127,8 @@ def _run(args: argparse.Namespace) -> int:
 
 
 def _log(args: argparse.Namespace) -> int:
-    from .results import evaluate
-    from .tracking import log_experiment, log_overview
+    from .results import evaluate, judge, noise_floor
+    from .tracking import log_dashboard, log_experiment
 
     spec = Spec.load(args.spec)
     if spec.strata and not spec.strata.is_file():
@@ -137,8 +137,15 @@ def _log(args: argparse.Namespace) -> int:
     gold_time = _gold_time(args.gold)
     if not gold_time:
         logger.info('no gold in %s yet: logging the gold-free metrics only', args.gold)
+    # Every ready experiment is evaluated, for the dashboard; only the ones asked for are logged again.
+    evaluated = {e.id: (e, evaluate(spec, e, score, seed=args.seed, gold_time=gold_time)) for e in _ready(spec, ())}
+    noise = noise_floor(evaluated[spec.noise][1]) if spec.noise in evaluated else {}
+    if spec.noise and not noise:
+        logger.warning('no noise floor: %s is not parsed yet, so any interval clear of zero counts', spec.noise)
+    for _, results in evaluated.values():
+        judge(results, noise)
     for experiment in _ready(spec, args.ids):
-        results = evaluate(spec, experiment, score, seed=args.seed, gold_time=gold_time)
+        results = evaluated[experiment.id][1]
         for result in results:
             if result.status != 'ok':
                 logger.warning('%s %s: %s (%s)', experiment.id, result.arm.name, result.status, result.arm.run_dir)
@@ -148,7 +155,7 @@ def _log(args: argparse.Namespace) -> int:
                 logger.warning('%s %s: no %s', experiment.id, result.arm.name, ', '.join(missing))
         log_experiment(spec, experiment, results)
         logger.info('%s: logged %d of %d rows', experiment.id, sum(r.status == 'ok' for r in results), len(results))
-    log_overview(spec)
+    log_dashboard(spec, list(evaluated.values()))
     return 0
 
 

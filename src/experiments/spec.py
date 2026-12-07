@@ -39,6 +39,7 @@ class MetricInfo:
     better: Literal['lower', 'higher'] = 'lower'
     gold: bool = False
     description: str = ''
+    unit: Literal['share', 'seconds'] = 'share'  # a share's gain is in percentage points; else in % of the control
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +113,7 @@ class Spec:
     split: str
     strata: Path | None
     metrics: Mapping[str, MetricInfo]
+    noise: str | None  # the experiment that re-runs the control; gains no bigger than its differences are noise
     experiments: tuple[Experiment, ...]
 
     @classmethod
@@ -132,6 +134,7 @@ class Spec:
                 column: MetricInfo(column, **{'label': column, **(info or {})})
                 for column, info in (raw.get('metrics') or {}).items()
             },
+            noise=raw.get('noise'),
             experiments=tuple(_experiment(item) for item in raw['experiments']),
         )
 
