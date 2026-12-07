@@ -24,6 +24,8 @@ The revisions in REVISIONS, in the order ``--revise all`` runs them, keep these 
 
 - watermarks: boxes starting 'This document is being provided...', 'Provided for / For the exclusive use of...',
   'Prepared for...' or 'Downloaded by...' are page footers in the FURNITURE layer, off the reading order;
+- duplicate-boxes: of a picture and a table drawn on the same spot, the one on no line (reading order or link) is
+  deleted; whether the other is a chart or a table is checked by hand;
 - empty-headers: a page header or footer with no text (at most a stray letter, as under Morgan Stanley's logo) is a
   FURNITURE picture of type LOGO;
 - brand-marks: a box in the top or bottom margin at the same place on at least three pages of a document, most of
@@ -112,6 +114,7 @@ WATERMARK = re.compile(
 WATERMARK_TEXT = 250  # the longest a watermark's text may be
 FIGURES = frozenset({'CHART', 'INFOGRAPHIC'})
 LINKS = frozenset({'to_caption', 'to_footnote'})
+SAME = 0.9  # two boxes overlapping this much (intersection over union) mark the same thing
 MARK_PAGES, MARK_IOU = 3, 0.5  # a brand mark: on this many pages at least, its boxes overlapping this much
 GUTTER, PIECE = 0.02, 0.08  # blank gutter between charts, narrowest chart: shares of the page width
 AXIS = 0.5  # a chart has a column (an axis, a frame, a bar's base) inked over this share of its height, labels do not
@@ -123,7 +126,7 @@ SIDE = 0.02  # how far right of a chart, as a share of the page width, its capti
 BOLD = 600  # the least font weight read as bold
 LETTER = re.compile(r'\s*[A-Za-z]?\s*')  # the text layer of a logo drawn as a header: nothing, or a stray letter
 TITLE, TITLE_GAP = (
-    0.1,
+    0.15,
     0.04,
 )  # a chart's title: centred to this share of its width, at most this share of the height above
 
@@ -443,6 +446,21 @@ def watermarks(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
     return _count('watermark to a page footer off the reading order', len(wrong))
 
 
+def duplicate_boxes(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
+    page = sheet.page
+    lined = {box for _, boxes in read_lines(page) for box in boxes}
+    loose = [box for box in page.boxes if box.label in ('picture', 'table') and box not in lined]
+    twins = [
+        box
+        for box in loose
+        if any({box.label, other.label} == {'picture', 'table'} and _iou(box, other) > SAME for other in lined)
+    ]
+    for twin in twins:
+        page.image.remove(twin.element)
+        page.boxes.remove(twin)
+    return _count('picture or table under another, off every line, deleted', len(twins))
+
+
 def empty_headers(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
     changed = 0
     for box in sheet.page.boxes:
@@ -650,10 +668,13 @@ def column_links(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
     page = sheet.page
     pairs = [(line, pair) for line, boxes in read_lines(page) if line.get('label') in LINKS and (pair := _link(boxes))]
     own = {(line.get('label'), container) for line, (container, target) in pairs if _across(container, target)}
+    containers = _containers(page)
     wrong = [
         line
         for line, (container, target) in pairs
-        if not _across(container, target) and (line.get('label'), container) in own
+        if not _across(container, target)
+        and (line.get('label'), container) in own
+        and any(other is not container and _across(other, target) for other in containers)
     ]
     for line in wrong:
         page.image.remove(line)
@@ -771,6 +792,7 @@ def section_levels(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
 
 REVISIONS: dict[str, Revision] = {
     'watermarks': watermarks,
+    'duplicate-boxes': duplicate_boxes,
     'empty-headers': empty_headers,
     'brand-marks': brand_marks,
     'figure-types': figure_types,

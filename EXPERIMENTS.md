@@ -179,24 +179,40 @@ The commands use two names. Change them everywhere in this section if either one
 
    Check that the apply saved one new backup per changed task in `data\annotation\cvat\cvat_annotations\backups\`.
    Reload any CVAT tab that was open during the import before you edit in it. Then, once the jobs are completed in
-   CVAT:
+   CVAT, run these three steps from PowerShell on Windows. `pull` and `collect` write only to the box's
+   `data/annotation/`; nothing reaches Windows until step c copies it.
 
-   ```powershell
-   ssh brllxaimlp02 'source ~/.annotation.env && cd ~/document-parsing && uv run --with cvat-sdk==2.84.0 python -m annotation pull && uv run python -m annotation collect'
-   ```
+   a. **Bring the box's code up to date**, if you changed it on Windows. Either commit and push it, then pull it on
+      the box:
 
-   To bring the new pull and gold to Windows:
+      ```powershell
+      ssh brllxaimlp02 'cd ~/document-parsing && git pull'
+      ```
 
-   ```powershell
-   scp brllxaimlp02:document-parsing/data/annotation/cvat/cvat_annotations/zips/cvat_pull.zip data\annotation\cvat\cvat_annotations\zips\
-   scp -r brllxaimlp02:document-parsing/data/annotation/gold data\annotation\
-   ```
+      or, to try it uncommitted, copy the changed files across:
+
+      ```powershell
+      scp src/annotation/gold.py src/annotation/cvat.py src/annotation/revisions.py brllxaimlp02:document-parsing/src/annotation/
+      ```
+
+      Before a later `git pull` on the box, undo copied files with
+      `ssh brllxaimlp02 'cd ~/document-parsing && git checkout -- src/annotation'`, or the pull refuses to
+      overwrite them.
+
+   b. **Pull and collect on the box:**
+
+      ```powershell
+      ssh brllxaimlp02 'source ~/.annotation.env && cd ~/document-parsing && uv run --with cvat-sdk==2.84.0 python -m annotation pull && uv run python -m annotation collect'
+      ```
+
+   c. **Copy the new pull and gold back to Windows** (the visualizations are in the gold folder):
+
+      ```powershell
+      scp brllxaimlp02:document-parsing/data/annotation/cvat/cvat_annotations/zips/cvat_pull.zip data\annotation\cvat\cvat_annotations\zips\
+      scp -r brllxaimlp02:document-parsing/data/annotation/gold data\annotation\
+      ```
 
    An `scp` path without a leading `/` is relative to your home directory on the box.
-
-   To try code changed on Windows on the box before committing it, copy the file across first, for example
-   `scp src/annotation/revisions.py brllxaimlp02:document-parsing/src/annotation/revisions.py`. Once it is
-   committed, run `git checkout -- <file>` on the box before `git pull` there.
 5. **Open the gold visualizations in your browser on Windows.** Serve them on the box and forward the port with
    `ssh -L`:
 
@@ -425,6 +441,9 @@ uv run --with cvat-sdk==2.84.0 python -m annotation pull   # anywhere
 uv run python -m annotation collect                        # on Linux
 ```
 
+From Windows, run both on the box and copy the results back with the commands in section 1, "Working from Windows
+on the GPU box", step 4.
+
 `pull` exports every document whose pages are all in completed jobs into
 `cvat/cvat_annotations/zips/cvat_pull.zip`, replacing the last pull. A document with any page in a job still open
 is left out until that job is completed too. A CVAT task holds many documents and its 20-page jobs do not follow
@@ -465,7 +484,8 @@ To fix a page you find wrong:
    prefix, and without `--page` it lists every page of the document. CVAT names pages by the truncated PDF's hash,
    not the source's. `where` maps one to the other with `cvat/cvat_overview.json`, and accepts either.
 2. Open the link, reopen the job, fix the page and complete the job again.
-3. `annotation pull`, then `annotation collect`, then reload the visualization.
+3. `annotation pull`, then `annotation collect`, then reload the visualization. From Windows, also copy the gold
+   back (section 1, step 4c).
 
 For a fix that applies across many documents (a label rule, say), add it to
 [corrections.py](src/annotation/corrections.py) for tasks not yet uploaded, or push it into CVAT as a revision

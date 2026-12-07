@@ -104,6 +104,8 @@ The conventions the user has settled; a revision must not break them.
   The test is whether it could be turned back into a table of numbers.
 - **Never overlap a chart and a table.** A table drawn inside the chart's frame is part of the chart: one
   `picture` box. A table beside or under it is its own `table` box, touching but not overlapping.
+- **One box per thing.** The pre-annotation sometimes drew a `picture` and a `table` on the same spot;
+  `duplicate-boxes` deletes the one on no line. Whether the other should be a chart or a table is decided by hand.
 - **Text inside a chart or table gets no box**: axis labels, legends, cells, a title inside the plot frame.
 - **A chart's own title is part of the picture.** If the figure has an "Exhibit/Figure N" caption, the chart's
   title drawn centred above the plot goes inside the picture box, not in a caption. A subtitle flush with the

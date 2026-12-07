@@ -14,6 +14,7 @@ from annotation.revisions import (
     brand_marks,
     chart_titles,
     column_links,
+    duplicate_boxes,
     empty_headers,
     figure_links,
     figure_types,
@@ -196,6 +197,16 @@ def test_column_links_removes_links_to_the_next_columns_caption_or_footnote_only
     assert (row, captions[0]) in {_link(boxes) for boxes in _lines(sheet, 'to_caption')}
 
 
+def test_column_links_keeps_a_footnote_left_of_a_table_that_no_other_chart_is_over() -> None:
+    sheet = _sheet()
+    table = _box(sheet, 'table', (300, 100, 750, 500))
+    notes = [_box(sheet, 'footnote', (50, 510, 290, 525), '© 2025 Bank'), _box(sheet, 'footnote', (50, 530, 750, 545))]
+    for note in notes:
+        _line(sheet, 'to_footnote', table, note)
+
+    assert _twice(column_links, sheet) == 0
+
+
 def test_chart_titles_folds_a_charts_own_title_into_it_but_not_a_subtitle() -> None:
     sheet = _sheet()
     _box(sheet, 'caption', (50, 100, 600, 120), 'Exhibit 1: Output')
@@ -211,6 +222,22 @@ def test_chart_titles_folds_a_charts_own_title_into_it_but_not_a_subtitle() -> N
     assert title not in sheet.page.boxes and inner not in sheet.page.boxes and subtitle in sheet.page.boxes
     assert chart.rect == (50, 130, 650, 400)
     assert _lines(sheet, 'to_caption') == []
+
+
+def test_duplicate_boxes_drop_the_twin_on_no_line() -> None:
+    sheet = _sheet()
+    caption = _box(sheet, 'caption', (50, 80, 600, 95), 'Exhibit 1: Output')
+    chart = _box(sheet, 'picture', (50, 100, 600, 400), type='CHART')
+    twin = _box(sheet, 'table', (49, 99, 601, 401))
+    text = _box(sheet, 'text', (50, 450, 600, 500), 'Body')
+    loose = [_box(sheet, 'picture', (50, 600, 600, 900), type='CHART'), _box(sheet, 'table', (50, 600, 600, 900))]
+    _line(sheet, 'reading_order', caption, chart, text)
+    _line(sheet, 'to_caption', chart, caption)
+
+    assert _twice(duplicate_boxes, sheet) == 1
+    assert twin not in sheet.page.boxes and twin.element not in list(sheet.page.image)
+    assert _lines(sheet, 'reading_order') == [[caption, chart, text]]
+    assert all(box in sheet.page.boxes for box in loose)  # neither on a line: which to keep is for a person
 
 
 def test_empty_headers_become_logos_but_not_page_numbers_or_words() -> None:

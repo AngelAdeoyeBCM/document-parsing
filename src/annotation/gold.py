@@ -61,20 +61,32 @@ def load_gold(workspace: Workspace) -> dict[str, Gold]:
 
 
 def fix_visualizations(workspace: Workspace) -> int:
-    """Take the hidden text out of the gold visualizations' items, as ``load_gold`` does. Returns how many items."""
+    """Take the hidden text out of the gold visualizations' items, as ``load_gold`` does. Returns how many items.
+
+    Each record's PDF is the one CVAT shows (``cvat/cvat_overview.json``), so the dataset's own folder isn't needed.
+    """
     fixed = 0
     folder = workspace.gold / 'gt_dataset' / 'visualizations'
     if not any(folder.glob('*_layout.html')):
         return fixed
-    for hash_id, document in _records(workspace):
-        pdf, page = workspace.pdfs / f'{hash_id}.pdf', folder / f'{hash_id}_layout.html'
-        if not pdf.is_file() or not page.is_file():
-            continue
-        content = page.read_text(encoding='utf-8')
-        for old, new in drop_hidden_text(document, pdf):
-            content = content.replace(f'>{html.escape(old, quote=False)}<', f'>{html.escape(new, quote=False)}<')
-            fixed += 1
-        page.write_text(content, encoding='utf-8')
+    import pyarrow.parquet as pq
+
+    overview = json.loads((workspace.cvat / 'cvat_overview.json').read_text(encoding='utf-8'))
+    pdfs = {entry['doc_name']: workspace.cvat / entry['bin_file'] for entry in overview['doc_annotations']}
+    for path in sorted(workspace.gold.rglob('*.parquet')):
+        table = pq.read_table(path, columns=['document_id', 'GroundTruthDocument'])
+        for name, document in zip(
+            table['document_id'].to_pylist(), table['GroundTruthDocument'].to_pylist(), strict=True
+        ):
+            pdf, page = pdfs.get(name), folder / f'{name}_layout.html'
+            if pdf is None or not pdf.is_file() or not page.is_file():
+                continue
+            content = page.read_text(encoding='utf-8')
+            for old, new in drop_hidden_text(DoclingDocument.model_validate(json.loads(document)), pdf):
+                if (target := f'>{html.escape(old, quote=False)}<') in content:
+                    content = content.replace(target, f'>{html.escape(new, quote=False)}<')
+                    fixed += 1
+            page.write_text(content, encoding='utf-8')
     return fixed
 
 
