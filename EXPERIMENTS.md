@@ -114,28 +114,43 @@ and has no option for it, but the pre-annotations should match B0, which has OCR
 ### Working from Windows on the GPU box
 
 You can edit code on Windows (with Claude Code there, say) while the annotation commands run on the GPU box, where
-`data/annotation/` and docling-eval are. SSH does the rest. In PowerShell on Windows:
+`data/annotation/` and docling-eval are. SSH does the rest. Run the commands below in **PowerShell** on Windows. Git
+Bash has its own SSH client, which does not use the same known hosts.
 
-1. **Give the box a short name.** Add this to `C:\Users\<you>\.ssh\config` (create the file if needed):
+The commands use two names. Change them everywhere in this section if either one changes:
+
+- `brllxaimlp02` is the GPU box, as the SSH alias in step 1.
+- `document-parsing` is the repository's folder in your home directory on the box,
+  `~/document-parsing` (`/net/nas/uxhome/<you>/document-parsing`). If you clone it elsewhere or rename it, change
+  every `~/document-parsing` (in `cd ~/document-parsing` and in the `scp` and tunnel paths) to the new path,
+  relative to your home directory.
+
+1. **Name the box.** Add this to `C:\Users\<you>\.ssh\config` (create the file if needed):
 
    ```
-   Host gpu-box
-       HostName <the box's hostname>
+   Host brllxaimlp02
+       HostName brllxaimlp02.bluecrest.local
        User <your Linux user name>
        IdentityFile ~/.ssh/id_ed25519
        ServerAliveInterval 60
    ```
 
+   `ServerAliveInterval` keeps an idle tunnel open. `IdentityFile` is needed only if your key has another name.
 2. **Log in with a key, not a password.** Claude Code's commands cannot answer a password prompt. Do this once:
 
    ```powershell
-   ssh-keygen -t ed25519      # accept the defaults; skip if ~/.ssh/id_ed25519 exists
-   Get-Content $env:USERPROFILE\.ssh\id_ed25519.pub | ssh gpu-box "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
-   ssh gpu-box hostname       # should print the box's name without asking for a password
+   ssh-keygen -t ed25519      # press Enter at all three prompts: the default file and an empty passphrase
+   Get-Content $env:USERPROFILE\.ssh\id_ed25519.pub | ssh brllxaimlp02 "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+   ssh brllxaimlp02 hostname  # should print the box's name with no prompt
    ```
 
-3. **Keep the CVAT settings in one file on the box.** A command run over SSH may not read `~/.bashrc`, so put what
-   the annotation commands need in `~/.annotation.env`. On the box:
+   - Run the commands one at a time.
+   - The second asks for your box password, for the last time.
+   - If the test asks for a passphrase, the key has one. Remove it with
+     `ssh-keygen -p -f $env:USERPROFILE\.ssh\id_ed25519` (the old passphrase, then Enter twice).
+3. **Keep the CVAT settings in one file on the box.** An `export` typed at the prompt lasts only until you log out,
+   and a command run over SSH may not read `~/.bashrc`. So save what the annotation commands need in
+   `~/.annotation.env`. Log in with `ssh brllxaimlp02`, then:
 
    ```bash
    cat > ~/.annotation.env <<'EOF'
@@ -145,23 +160,48 @@ You can edit code on Windows (with Claude Code there, say) while the annotation 
    export CVAT_ACCESS_TOKEN=<token>
    EOF
    chmod 600 ~/.annotation.env
+   exit
    ```
 
-4. **Run annotation commands on the box from Windows:**
+   The project id is the number in the project's CVAT URL (`app.cvat.ai/projects/<id>`). Make tokens in CVAT under
+   Settings, Access tokens. CVAT shows a token only once, so make a new one if you no longer have it. In an
+   interactive session on the box, `source ~/.annotation.env` loads the settings.
+4. **Push revisions from Windows, then pull and collect on the box.** `push` runs on Windows, where the revisions
+   and the page images are. Set the CVAT settings in PowerShell first:
 
    ```powershell
-   ssh gpu-box 'source ~/.annotation.env && cd <repo> && uv run --with cvat-sdk==2.84.0 python -m annotation pull'
+   $env:CVAT_HOST = 'https://app.cvat.ai'
+   $env:CVAT_PROJECT = '<project id>'
+   $env:CVAT_ACCESS_TOKEN = '<token>'
+   uv run --with cvat-sdk==2.84.0 python -m annotation push --revise all            # preview: cvat\push_changes.txt
+   uv run --with cvat-sdk==2.84.0 python -m annotation push --revise all --apply    # import into CVAT
    ```
 
-   To try code changed on Windows before committing it, copy the file across first, for example
-   `scp src/annotation/revisions.py gpu-box:<repo>/src/annotation/revisions.py`. Once it is committed, run
-   `git checkout -- <file>` on the box before `git pull` there.
+   Check that the apply saved one new backup per changed task in `data\annotation\cvat\cvat_annotations\backups\`.
+   Reload any CVAT tab that was open during the import before you edit in it. Then, once the jobs are completed in
+   CVAT:
 
+   ```powershell
+   ssh brllxaimlp02 'source ~/.annotation.env && cd ~/document-parsing && uv run --with cvat-sdk==2.84.0 python -m annotation pull && uv run python -m annotation collect'
+   ```
+
+   To bring the new pull and gold to Windows:
+
+   ```powershell
+   scp brllxaimlp02:document-parsing/data/annotation/cvat/cvat_annotations/zips/cvat_pull.zip data\annotation\cvat\cvat_annotations\zips\
+   scp -r brllxaimlp02:document-parsing/data/annotation/gold data\annotation\
+   ```
+
+   An `scp` path without a leading `/` is relative to your home directory on the box.
+
+   To try code changed on Windows on the box before committing it, copy the file across first, for example
+   `scp src/annotation/revisions.py brllxaimlp02:document-parsing/src/annotation/revisions.py`. Once it is
+   committed, run `git checkout -- <file>` on the box before `git pull` there.
 5. **Open the gold visualizations in your browser on Windows.** Serve them on the box and forward the port with
    `ssh -L`:
 
    ```powershell
-   ssh -L 8765:localhost:8765 gpu-box 'cd <repo>/data/annotation/gold/gt_dataset/visualizations && python3 -m http.server 8765 --bind 127.0.0.1'
+   ssh -L 8765:localhost:8765 brllxaimlp02 'cd ~/document-parsing/data/annotation/gold/gt_dataset/visualizations && python3 -m http.server 8765 --bind 127.0.0.1'
    ```
 
    Then open `http://localhost:8765/<hash>_layout.html`, or `http://localhost:8765/` for the list. The server stops
@@ -170,8 +210,8 @@ You can edit code on Windows (with Claude Code there, say) while the annotation 
    reaches it.
 
 To work on the box entirely instead, open the repository there with VS Code's **Remote - SSH** extension (Connect
-to Host, `gpu-box`). The editor, terminal and Claude Code then all run on the box, so you copy nothing. Forwarded
-ports appear in the Ports panel.
+to Host, `brllxaimlp02`). The editor, terminal and Claude Code then all run on the box, so you copy nothing.
+Forwarded ports appear in the Ports panel.
 
 ## 2. Build the inventory
 
@@ -575,7 +615,7 @@ uv run mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5000
 Then open [http://localhost:5000](http://localhost:5000). If the UI runs on the GPU box, forward the port from your machine first:
 
 ```bash
-ssh -L 5000:localhost:5000 <gpu-box>
+ssh -L 5000:localhost:5000 brllxaimlp02
 ```
 
 What you will find:

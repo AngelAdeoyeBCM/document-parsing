@@ -331,9 +331,10 @@ def test_push_imports_only_tasks_a_revision_changed_after_backing_them_up(tmp_pa
         )
     )
 
-    def to_footnote(page) -> Counter[str]:
+    def to_footnote(sheet, document) -> Counter[str]:
+        assert sheet in document  # with the document's other pages
         counts: Counter[str] = Counter()
-        for box in page.boxes:
+        for box in sheet.page.boxes:
             if box.label == 'text':
                 box.label = 'footnote'
                 counts['text to footnote'] += 1
@@ -380,6 +381,35 @@ def test_paginate_adds_the_page_navigation_once(tmp_path: Path) -> None:
     written = (tmp_path / f'{"ab" * 32}_layout.html').read_text(encoding='utf-8')
     assert written.count(MARK) == 1 and written.index(MARK) < written.index('<table')
     assert 'annotation where abababababab --page' in written
+
+
+def test_hidden_link_text_comes_out_of_the_gold_text() -> None:
+    from annotation.gold import _without
+
+    def fix(gold: str, visible: str, hidden: str) -> str:
+        return _without(gold, visible, set(hidden) - {' '})
+
+    # as the gold read 1ba5c2b4's page 6, with the chart title the 'Figure 7' link hides set at 0.1 point
+    assert (
+        fix(
+            'Figure 7Risk Prema Shp to by cl groups the Risk Premia Sharpe ratios by asset classes.',
+            'Figure 7groups the Risk Premia Sharpe ratios by asset classes.',
+            'Risk PremiaShp rtiosby aetcls',
+        )
+        == 'Figure 7 groups the Risk Premia Sharpe ratios by asset classes.'
+    )
+    assert (
+        fix(
+            'performance in Figure 4 YTD Sharpe tios f k m vu bnc, shows the strong',
+            'performance in Figure 4, shows the strong',
+            ' YTDSharpe tiosfrk pemiavrsu mketbnchmark',
+        )
+        == 'performance in Figure 4, shows the strong'
+    )
+    assert fix('rates rise (Figure 15The saving o 50Y). It', 'rates rise (Figure 15). It', 'The savingo 50Y') == (
+        'rates rise (Figure 15). It'
+    )
+    assert fix("we aren't really", 'we aren’t really', 'xyz') == "we aren't really"  # other differences stay
 
 
 def test_gold_pictures_get_the_pdf_text_inside_them_that_no_other_item_holds(make_pdf) -> None:

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
+from .gold import fix_visualizations
 from .viewer import paginate
 from .workspace import Workspace
 
@@ -80,6 +81,7 @@ def collect(workspace: Workspace) -> Path:
         'create-gt', '--benchmark', 'CVAT', '--dataset-source', workspace.cvat, '--output-dir', workspace.gold
     )
     paginate(workspace.gold / 'gt_dataset' / 'visualizations')
+    logger.info('hidden text taken out of %d items of the visualizations', fix_visualizations(workspace))
     return _expect_parquet(workspace.gold / 'gt_dataset' / 'test')
 
 

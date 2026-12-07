@@ -7,12 +7,21 @@ A picture is annotated as a box only, so the gold would hold no text for it. Its
 data labels) is read from the PDF inside the picture's box as the gold is loaded, so the measures of picture text
 leaking into the body have gold to compare against. Being nested in the picture, it stays out of layout F1 and of the
 body text.
+
+Some PDFs set a link's target title as invisible text (at 0.1 point) right after the link, e.g. a chart's title after
+the 'Figure 7' that refers to it. docling-cvat-tools reads it into the item's text, interleaved with the words that
+follow ('Figure 7Risk Prema Shp to by cl groups the ...'), so it is taken out again as the gold is loaded
+(``drop_hidden_text``), and ``collect`` takes it out of the visualizations (``fix_visualizations``).
 """
 
 from __future__ import annotations
 
+import difflib
+import html
 import json
 import logging
+import re
+from collections.abc import Iterator
 from pathlib import Path
 
 from docling_core.types.doc import (
@@ -30,6 +39,7 @@ from .workspace import Workspace
 logger = logging.getLogger(__name__)
 
 Gold = DoclingDocument  # the ground truth of one document, holding its annotated pages
+HIDDEN = 1.0  # points: text set smaller than this is invisible
 
 
 def load_gold(workspace: Workspace) -> dict[str, Gold]:
@@ -38,14 +48,46 @@ def load_gold(workspace: Workspace) -> dict[str, Gold]:
     docling-eval names a record by file stem (the hash_id) or by the truncated file's content hash depending on the
     stage, so both are matched.
     """
+    gold: dict[str, Gold] = {}
+    for hash_id, document in _records(workspace):
+        gold[hash_id] = document
+        pdf = workspace.pdfs / f'{hash_id}.pdf'
+        if pdf.is_file():
+            drop_hidden_text(document, pdf)
+            add_picture_text(document, pdf)
+        else:
+            logger.warning("%s: no %s to read its pictures' text from", hash_id, pdf)
+    return gold
+
+
+def fix_visualizations(workspace: Workspace) -> int:
+    """Take the hidden text out of the gold visualizations' items, as ``load_gold`` does. Returns how many items."""
+    fixed = 0
+    folder = workspace.gold / 'gt_dataset' / 'visualizations'
+    if not any(folder.glob('*_layout.html')):
+        return fixed
+    for hash_id, document in _records(workspace):
+        pdf, page = workspace.pdfs / f'{hash_id}.pdf', folder / f'{hash_id}_layout.html'
+        if not pdf.is_file() or not page.is_file():
+            continue
+        content = page.read_text(encoding='utf-8')
+        for old, new in drop_hidden_text(document, pdf):
+            content = content.replace(f'>{html.escape(old, quote=False)}<', f'>{html.escape(new, quote=False)}<')
+            fixed += 1
+        page.write_text(content, encoding='utf-8')
+    return fixed
+
+
+def _records(workspace: Workspace) -> Iterator[tuple[str, Gold]]:
+    """Each gold document as docling-eval wrote it, with the source PDF's hash_id."""
     paths = sorted(workspace.gold.rglob('*.parquet'))
     if not paths:
-        return {}  # not collected yet: runs are scored on the gold-free metrics only
+        return  # not collected yet: runs are scored on the gold-free metrics only
     import pyarrow.parquet as pq  # optional dependency: only reading gold needs it
 
     documents = workspace.documents()
     by_truncated_hash = {document['truncated_hash']: hash_id for hash_id, document in documents.items()}
-    gold: dict[str, Gold] = {}
+    seen = set()
     for path in paths:
         names = pq.read_schema(path).names
         wanted = [name for name in ('document_id', 'GroundTruthDocument', 'document_filehash') if name in names]
@@ -59,18 +101,52 @@ def load_gold(workspace: Workspace) -> dict[str, Gold]:
             if hash_id is None:
                 logger.warning('gold record %r matches no document in %s', record_id, workspace.documents_file)
                 continue
-            if hash_id in gold:
+            if hash_id in seen:
                 raise ValueError(f'{workspace.gold}: document {hash_id!r} appears twice')
+            seen.add(hash_id)
             pages = documents[hash_id]['pages']
             if pages != list(range(1, len(pages) + 1)):
                 raise ValueError(f'{hash_id}: annotated pages {pages} are not the leading pages; build a new dataset')
-            gold[hash_id] = DoclingDocument.model_validate(json.loads(document))
-            pdf = workspace.pdfs / f'{hash_id}.pdf'
-            if pdf.is_file():
-                add_picture_text(gold[hash_id], pdf)
-            else:
-                logger.warning("%s: no %s to read its pictures' text from", hash_id, pdf)
-    return gold
+            yield hash_id, DoclingDocument.model_validate(json.loads(document))
+
+
+def drop_hidden_text(document: DoclingDocument, pdf: Path) -> list[tuple[str, str]]:
+    """Take the PDF's invisible text inside each item's box (characters under HIDDEN points) out of the item's text.
+    Returns each changed text, before and after."""
+    import pypdfium2 as pdfium
+
+    changed = []
+    source = pdfium.PdfDocument(pdf)
+    try:
+        chars: dict[int, list[tuple[str, BoundingBox, float]]] = {}
+        for item, _ in document.iterate_items(with_groups=False):
+            text = getattr(item, 'text', None)
+            if not text or not item.prov or item.prov[0].page_no not in document.pages:
+                continue
+            page_no = item.prov[0].page_no
+            if page_no not in chars:
+                chars[page_no] = _page_chars(source[page_no - 1], document.pages[page_no].size.width)
+            box = item.prov[0].bbox.to_bottom_left_origin(document.pages[page_no].size.height)
+            inside = [(char, size) for char, rect, size in chars[page_no] if _within(rect, box)]
+            hidden = {char for char, size in inside if size < HIDDEN} - {' '}
+            if hidden and (fixed := _without(text, ''.join(c for c, size in inside if size >= HIDDEN), hidden)) != text:
+                changed.append((text, fixed))
+                item.text = fixed
+    finally:
+        source.close()
+    return changed
+
+
+def _without(text: str, visible: str, hidden: set[str]) -> str:
+    """``text`` less its stretches that the ``visible`` text lacks and that are made of ``hidden`` characters only."""
+    kept = []
+    for op, start, end, _, _ in difflib.SequenceMatcher(None, text, visible, autojunk=False).get_opcodes():
+        chunk = text[start:end]
+        kept.append('\0' if op != 'equal' and len(chunk.strip()) >= 2 and set(chunk) - {' '} <= hidden else chunk)
+    joined = re.sub(r'(\w)[\s\0]*\0[\s\0]*(\w)', r'\1 \2', ''.join(kept))  # 'Figure 2\0shows': 'Figure 2 shows'
+    return re.sub(
+        r'\s*\0[\s\0]*', '', joined
+    )  # 'Figure 4 \0, shows', '(Figure 2\0).': 'Figure 4, shows', '(Figure 2).'
 
 
 def add_picture_text(document: DoclingDocument, pdf: Path) -> int:
@@ -102,8 +178,8 @@ def add_picture_text(document: DoclingDocument, pdf: Path) -> int:
             ]
             text = ''.join(
                 char
-                for char, rect in chars[page_no]
-                if _within(rect, box) and not any(_within(rect, other) for other in others)
+                for char, rect, size in chars[page_no]
+                if size >= HIDDEN and _within(rect, box) and not any(_within(rect, other) for other in others)
             )
             text = ' '.join(text.split())
             if text:
@@ -120,8 +196,10 @@ def add_picture_text(document: DoclingDocument, pdf: Path) -> int:
     return added
 
 
-def _page_chars(page: object, gold_width: float) -> list[tuple[str, BoundingBox]]:
-    """The page's characters with their boxes, scaled to the gold page (bottom-left origin)."""
+def _page_chars(page: object, gold_width: float) -> list[tuple[str, BoundingBox, float]]:
+    """The page's characters with their boxes, scaled to the gold page (bottom-left origin), and font sizes."""
+    import pypdfium2.raw as pdfium_c
+
     text = page.get_textpage()  # type: ignore[attr-defined]
     scale = gold_width / page.get_size()[0]  # type: ignore[attr-defined]
     found = []
@@ -131,6 +209,7 @@ def _page_chars(page: object, gold_width: float) -> list[tuple[str, BoundingBox]
             (
                 text.get_text_range(index, 1),
                 BoundingBox(l=left * scale, b=bottom * scale, r=right * scale, t=top * scale),
+                pdfium_c.FPDFText_GetFontSize(text.raw, index),
             )
         )
     return found

@@ -92,7 +92,9 @@ def _arguments() -> argparse.ArgumentParser:
     )
     pushing.add_argument('dataset', type=Path, nargs='?', default=DEFAULT_WORKSPACE)
     _cvat_arguments(pushing)
-    pushing.add_argument('--revise', nargs='+', required=True, choices=sorted(REVISIONS), help='revisions.REVISIONS')
+    pushing.add_argument(
+        '--revise', nargs='+', required=True, choices=['all', *REVISIONS], help='revisions.REVISIONS, run in this order'
+    )
     pushing.add_argument('--tasks', nargs='*', default=(), help='only these CVAT tasks, e.g. task_00 task_01')
     pushing.add_argument(
         '--documents', nargs='*', default=(), help="only these documents' pages, named as `where` takes them"
@@ -200,7 +202,7 @@ def _push(args: argparse.Namespace) -> int:
     from .revisions import REVISIONS, push
 
     cvat = Workspace(args.dataset).cvat
-    revisions = [REVISIONS[name] for name in args.revise]
+    revisions = list(REVISIONS.values()) if 'all' in args.revise else [REVISIONS[name] for name in args.revise]
     documents = _hashes(args.documents, cvat) if args.documents else ()
     with _client(args) as client:
         changed = push(cvat, client, args.project, args.host, revisions, args.tasks, args.apply, documents)

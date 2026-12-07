@@ -23,8 +23,9 @@ annotation workflow and [revisions.py](../../../src/annotation/revisions.py) for
    `uv run pytest tests/test_revisions.py tests/test_annotation.py -q` and `uv run ruff check src tests`.
 3. **Preview** (nothing is sent to CVAT):
    ```bash
-   uv run --with cvat-sdk==2.84.0 python -m annotation push --revise <name> [--documents ...] [--tasks ...]
+   uv run --with cvat-sdk==2.84.0 python -m annotation push --revise <name> [<name> ...] [--documents ...] [--tasks ...]
    ```
+   Revisions run in the order given; `--revise all` runs every one in `REVISIONS` order.
    Read `data/annotation/cvat/push_changes.txt`: one line per page, with its CVAT link and its changes. Report the
    totals to the user and a few links to spot-check. Pages changed that the user did not expect mean the rule is too
    broad: tighten it and preview again.
@@ -43,9 +44,15 @@ format CVAT 1.1.
 
 ## Writing a revision
 
-A revision is `Callable[[Page], Counter[str]]`: it changes one page in place and returns how many of each change
-it made.
+A revision is `Callable[[Sheet, list[Sheet]], Counter[str]]`: it changes one page in place and returns how many
+of each change it made. `push` exports every selected task first and groups the pages by document, across tasks
+(a document can span several), so the second argument is the page's whole document, in page order: use it for
+rules that need the document (recurring marks, font-size tiers). Each revision runs over every page before the
+next one starts.
 
+- **`Sheet`** has `page` (a `Page`), `text` (the PDF text layer, a `TextPage`: `text_in(rect)`, `chars`) and
+  `image` (the page PNG under `cvat/cvat_tasks/task_*/`, or None if it isn't there locally). Rules that look at
+  ink (`split-charts`, `tight-pictures`) do nothing without the image.
 - **It must change nothing the second time.** Count only real changes and return an empty `Counter()` when there is
   nothing to do: `push` imports only tasks with changes, and the counts are the user's preview.
 - **Use the classes in [corrections.py](../../../src/annotation/corrections.py).**
@@ -56,22 +63,36 @@ it made.
   - Reuse its patterns (`CAPTION`, `SOURCE`, `NOTE`) and its geometry helpers (`_inside`, `_overlaps`, `_gap`,
     `_near`, `_point_on`, `_add_link`) rather than writing new ones.
 - **Links and reading order are polylines** in `page.image`, with labels `reading_order`, `to_caption` and
-  `to_footnote`. Each point marks the smallest box within a few pixels of it (`_reaches`, `_area`).
-  - `page.linked` is empty for an exported page. To find an existing link, read the polylines' `points` and map
-    each end to its box.
-  - Relabelling a box keeps its links. Deleting, adding or moving a box can orphan a link or leave the
-    reading-order line missing a box, so update the polylines too: every box must be on the page's one
-    `reading_order` line.
+  `to_footnote`. Each point marks the smallest box within `POINT_SLACK` pixels of it, as docling-eval reads them.
+  `page.linked` is empty for an exported page; use the line helpers in revisions.py:
+  - `read_lines(page)` returns each polyline with the boxes its points mark. `_link(boxes)` turns a two-box link
+    into (chart or table, caption or footnote).
+  - Relabelling a box keeps its links. Before you move, merge, split or delete boxes, call `read_lines`. Then edit
+    the box lists: drop a box, or substitute the merged box. `_replace(page, lines, box, pieces)` swaps one box
+    for several, on the page, in the reading order and in a copy of each link. Finish with
+    `write_lines(page, lines)`, which redraws each line through its boxes still on the page and deletes lines
+    left with fewer than two.
+  - Add a link with `_add_link(page, label, container, target)`.
   - Delete a box with `page.image.remove(box.element)` and `page.boxes.remove(box)`.
+  - A box left off the reading order is still kept in the gold, but at the end of the document.
+  - docling-eval attaches a caption only to the **first** container linked to it.
 - **Never change an image's `name` or `id`.** The import matches pages by them.
-- Picture boxes carry a `type` attribute (`CHART`, `INFOGRAPHIC`, `LOGO`, `OTHER`), set the way
-  `classify_pictures` sets it.
+- Picture boxes carry a `type` attribute (`CHART`, `INFOGRAPHIC`, `LOGO`, `OTHER`, ...), and section headers a
+  `level`. Read and set them with `_attribute(box, name)` and `_set_attribute(box, name, value)`; the setter
+  returns whether the value changed, which is what to count.
+- Leave pictures inside a table alone: they are the table's content. `_body_pictures(page)` and
+  `_containers(page)` already leave them out.
 
-Register it with a short, kebab-case name that says what it does:
+Register it with a short, kebab-case name that says what it does, at the place in `REVISIONS` where it should run
+under `--revise all`. For example, a revision that must see the final boxes goes after `split-charts` and
+`tight-pictures`:
 
 ```python
-REVISIONS: dict[str, Revision] = {'copyright-to-footnote': copyright_to_footnote}
+REVISIONS: dict[str, Revision] = {..., 'copyright-to-footnote': copyright_to_footnote}
 ```
+
+Then dry-run it over the local pull before the CVAT preview. Check that it changes only what it should, and
+nothing on a second run.
 
 ## Annotation conventions
 
@@ -84,35 +105,64 @@ The conventions the user has settled; a revision must not break them.
 - **Never overlap a chart and a table.** A table drawn inside the chart's frame is part of the chart: one
   `picture` box. A table beside or under it is its own `table` box, touching but not overlapping.
 - **Text inside a chart or table gets no box**: axis labels, legends, cells, a title inside the plot frame.
-- **Captions.** "Figure 3: …"-style lines are `caption`s, each linked with `to_caption` to exactly one container:
-  the one it titles. A subtitle line between the "Figure N" line and the plot is a second caption of the same
-  chart. A chart and a table that share a caption: link it to the chart.
-- **Footnotes.** Lines starting "Source:", "Note:", "*" or "©" under a chart or table are `footnote`s, linked with
-  `to_footnote` to the chart or table they hang under. Draw one box per paragraph: the "Source:" line on its own,
-  and a multi-line note as one box.
-- **Furniture.** Page headers and footers, logos in the margins, author and contact blocks, and watermarks
-  ("Prepared for …") are on the `FURNITURE` layer. Watermarks are left off the reading order.
+- **A chart's own title is part of the picture.** If the figure has an "Exhibit/Figure N" caption, the chart's
+  title drawn centred above the plot goes inside the picture box, not in a caption. A subtitle flush with the
+  chart's left edge, in the report's own style, stays a second caption. Where the centred title is a figure's only
+  caption (BNP), it stays a caption.
+- **One box per chart.** Several charts side by side, each with its own title and axes, are one `picture` box
+  each, not one box over all of them. Small multiples that share an axis stay one box: for example, a row of
+  panels where only the leftmost carries the category labels for all of them.
+- **Tight chart boxes.** A chart's box fits its ink: its title, axes, axis labels and legend, and nothing else.
+- **Only charts and infographics are body pictures.** Every other picture (a logo, a photo, a decoration) is on
+  the `FURNITURE` layer, typed `LOGO` or `OTHER`. A picture in a figure (linked, or under a figure caption) is a
+  `CHART`.
+- **Brand marks.** A bank's mark repeated in the page margins is a `picture` of type `LOGO` on the `FURNITURE`
+  layer, on every page, even when it has a text layer. So is a header or footer with no text (Morgan Stanley's
+  logo reads as "M"). Margin logos are on the reading order, after whatever is left of them on their line: the
+  Morgan Stanley logo, then the "Idea" badge.
+- **Captions.** "Figure 3: …"-style lines are `caption`s. A subtitle line between the "Figure N" line and the plot
+  is a second caption of the same chart. **Every chart and table in a figure is linked** with `to_caption` to the
+  figure's caption, and with `to_footnote` to its footnotes. Links matter even though docling-eval keeps the
+  caption only on the first: the links are the record of the group. Links stay in the chart's column. A chart
+  with its own "Source:" line under it links to that one only, never to the one under the chart beside it. A
+  caption or footnote left of a chart serves it only when the chart has none of its own, as in a row of charts
+  under one caption.
+- **Footnotes.** Lines starting "Source:", "Note:", "*" or "©" under a chart or table are `footnote`s. Draw one box
+  per paragraph: the "Source:" line on its own, and a multi-line note as one box.
+- **One box per block.** A page header's stacked lines are one `page_header` box. An author's name with its
+  contact lines (e-mail, phone) is one `FURNITURE` text box, one box per author.
+- **Furniture.** Page headers and footers, logos in the margins, and author and contact blocks are on the
+  `FURNITURE` layer.
+- **Watermarks** ("This document is being provided…", "(Provided) for the exclusive use of…", "Prepared for…",
+  "Downloaded by…") are `page_footer`s on the `FURNITURE` layer, **off the reading order**.
+- **Section headers** have a `level`, from their font size and weight across the document: the largest style is
+  level 1.
 - **Reading order.** Page header, then the body column by column, then author blocks, then page footer. A figure
   reads as caption, subtitle, the chart or table, then its footnotes.
 
 ## Running commands on the GPU box
 
-The dataset (`data/annotation/`) lives on the Linux GPU box, and `collect` runs only on Linux. If this session
-runs on the user's Windows machine, run the annotation commands on the box over SSH, as EXPERIMENTS.md section 1
-("Working from Windows on the GPU box") sets up:
+`collect` runs only on Linux, on the GPU box `brllxaimlp02`. The repository is at `~/document-parsing` there. The
+user's Windows machine has a copy of `data/annotation/` (page images, PDFs, the last pull) and the uncommitted
+code, so `push` runs on Windows. `pull` and `collect` run on the box over SSH, as EXPERIMENTS.md section 1
+("Working from Windows on the GPU box") sets up.
 
-```bash
-scp src/annotation/revisions.py gpu-box:<repo>/src/annotation/revisions.py
-scp tests/test_revisions.py gpu-box:<repo>/tests/test_revisions.py
-ssh gpu-box 'source ~/.annotation.env && cd <repo> && uv run pytest tests/test_revisions.py -q'
-ssh gpu-box 'source ~/.annotation.env && cd <repo> && uv run --with cvat-sdk==2.84.0 python -m annotation push --revise <name>'
-ssh gpu-box 'cat <repo>/data/annotation/cvat/push_changes.txt'
+**Use the PowerShell tool for `ssh` and `scp`, not Bash.** Git Bash's SSH client has other known hosts and fails
+host-key verification.
+
+```powershell
+ssh brllxaimlp02 'source ~/.annotation.env && cd ~/document-parsing && uv run --with cvat-sdk==2.84.0 python -m annotation pull && uv run python -m annotation collect'
+scp brllxaimlp02:document-parsing/data/annotation/cvat/cvat_annotations/zips/cvat_pull.zip data\annotation\cvat\cvat_annotations\zips\
+scp -r brllxaimlp02:document-parsing/data/annotation/gold data\annotation\
+scp src/annotation/revisions.py brllxaimlp02:document-parsing/src/annotation/revisions.py   # to try code on the box
 ```
 
-- `gpu-box` is the user's SSH alias and `<repo>` is the repository's path on the box. Ask the user for either one
-  if you don't know it.
-- `~/.annotation.env` holds `PATH`, `CVAT_HOST`, `CVAT_PROJECT` and `CVAT_ACCESS_TOKEN`. Never print it, and never
-  put the token in a command.
-- SSH must log in without a password, because this session cannot answer a prompt.
-- Copy changed files with `scp` while iterating on a rule. Commit only when the user asks. Before the box runs
-  `git pull`, `git checkout -- <the copied files>` there, or the pull refuses to overwrite them.
+- If the box or the repository's folder changes, EXPERIMENTS.md section 1 says what to change. Update this
+  section to match.
+- `~/.annotation.env` on the box holds `PATH`, `CVAT_HOST`, `CVAT_PROJECT` and `CVAT_ACCESS_TOKEN`. Never print it
+  or its values, and never put the token in a command. To check that it is set, list the variable names only.
+- On Windows, `push` needs the same three `CVAT_` variables set in the user's PowerShell session. Ask the user to
+  run push with `--apply` themselves, or to confirm before you do.
+- SSH logs in with a key and no passphrase, because this session cannot answer a prompt.
+- Commit only when the user asks. Before the box runs `git pull`, run `git checkout -- <the copied files>` there,
+  or the pull refuses to overwrite them.
