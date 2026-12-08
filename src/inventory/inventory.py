@@ -99,7 +99,7 @@ class Inventory:
             else:
                 try:
                     result = self.profiler.profile(path, relative_path, hash_id)
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001 - one malformed PDF must not stop the inventory
                     logger.warning('inventory: cannot profile %s: %s', relative_path, error)
                     self.store.record_error(
                         hash_id, relative_path, PROFILER_VERSION, f'{type(error).__name__}: {error}'

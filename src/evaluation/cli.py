@@ -20,7 +20,9 @@ logger = logging.getLogger(__name__)
 def main(argv: Sequence[str] | None = None) -> int:
     args = _arguments().parse_args(argv)
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(name)s: %(message)s')
-    logging.getLogger('docling_core.types.doc.items.picture.picture').setLevel(logging.WARNING)  # quiet deprecated-annotations migration notice
+    logging.getLogger('docling_core.types.doc.items.picture.picture').setLevel(
+        logging.WARNING
+    )  # quiet deprecated-annotations migration notice
     return args.handler(args)
 
 

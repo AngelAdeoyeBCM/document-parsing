@@ -10,8 +10,9 @@ from dataclasses import fields
 from pathlib import Path
 from typing import Any
 
-from .profiler import PageProfile, PDFProfile, ProfileResult
 from triage import PageVerdict
+
+from .profiler import PageProfile, PDFProfile, ProfileResult
 
 # Bump on any schema change; an inventory with another version is dropped and rebuilt, since it is only a cache.
 SCHEMA_VERSION = 3  # 3: pypdf_seconds on documents and pages

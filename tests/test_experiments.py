@@ -218,7 +218,9 @@ def test_log_experiment_to_mlflow(spec_path: Path, tmp_path: Path, monkeypatch) 
     charts = {item.path for item in client.list_artifacts(dashboards[0].info.run_id)}
     assert charts == {'dashboard.html', 'scoreboard.png', 'E1.png'}
     # Docling (B0, 30% loss) against pypdf (P0, 50%): +20 pp; the best lever on B0 is E1 pypdfium2 (+8.3 pp).
-    row = '| Body text | Loss rate ↓ |  | 50.0% | 30.0% | +20.0 pp [+20.0, +20.0] ✓ | n/a | E1 pypdfium2: 21.7% (+8.3 pp'
+    row = (
+        '| Body text | Loss rate ↓ |  | 50.0% | 30.0% | +20.0 pp [+20.0, +20.0] ✓ | n/a | E1 pypdfium2: 21.7% (+8.3 pp'
+    )
     assert row in overview.tags['mlflow.note.content']
     page = (Path(mlflow.artifacts.download_artifacts(run_id=dashboards[0].info.run_id, artifact_path='dashboard.html'))
             .read_text(encoding='utf-8'))  # fmt: skip

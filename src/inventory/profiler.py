@@ -210,7 +210,7 @@ class _ImageCollector:
                     inner = _resources(xobject) or resources
                     self._frames.append((scale * abs(_det(cm)) * abs(_det(matrix)), inner))
                     opened = True
-            except Exception:
+            except Exception:  # noqa: BLE001 - malformed XObjects raise anything; coverage is then unknown
                 self._failed = True
             self._forms.append(opened)
 
@@ -227,7 +227,7 @@ class _ImageCollector:
         self.count += 1
         try:
             self.area += abs(_det(cm)) * self._frames[-1][0]
-        except Exception:
+        except Exception:  # noqa: BLE001 - as in before(): a malformed matrix makes coverage unknown
             self._failed = True
 
 
