@@ -39,6 +39,7 @@ class MetricInfo:
     better: Literal['lower', 'higher'] = 'lower'
     gold: bool = False
     description: str = ''
+    why: str = ''  # what the metric tells us about the stage's aim
     unit: Literal['share', 'seconds'] = 'share'  # a share's gain is in percentage points; else in % of the control
 
 
@@ -62,6 +63,7 @@ class Experiment:
     winner: str | None = None  # variant name (or 'control') chosen after review
     control: str | None = None  # 'base', an earlier experiment's id, or None for the latest earlier winner
     notes: str = ''
+    findings: str = ''  # the review's reading of the results
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,6 +108,10 @@ class Spec:
     stage: str
     title: str
     aim: str
+    hypothesis: str  # what the stage set out to show, judged by the headline
+    conclusion: str  # the review's answer to the hypothesis
+    targets: Mapping[str, str]  # target letter -> name, e.g. 'A' -> 'Clean text'
+    headline: tuple[str, ...]  # metrics of the head-to-head: the first reference (pypdf) against the base config
     base_config: Path
     references: tuple[Path, ...]
     output: Path  # parent of the variants' run directories
@@ -124,6 +130,10 @@ class Spec:
             stage=str(raw['stage']),
             title=raw['title'],
             aim=raw.get('aim', ''),
+            hypothesis=raw.get('hypothesis', ''),
+            conclusion=raw.get('conclusion', ''),
+            targets=raw.get('targets') or {},
+            headline=tuple(raw.get('headline') or ()),
             base_config=Path(raw['base_config']),
             references=tuple(Path(p) for p in raw.get('references') or ()),
             output=Path(raw['output']),
@@ -150,6 +160,16 @@ class Spec:
     def info(self, column: str) -> MetricInfo:
         return self.metrics.get(column) or MetricInfo(column, column)
 
+    def target_name(self, target: str) -> str:
+        return self.targets.get(target, target or 'Cost')
+
+    def compared(self, experiment: Experiment) -> list[str]:
+        """The experiment's metrics, then the headline's: every row is compared on both."""
+        return list(dict.fromkeys([*experiment.metrics, *self.headline]))
+
+    def base_arm(self) -> Arm:
+        return _arm_from_file('control', self.base_config)
+
     def reference_arms(self) -> list[Arm]:
         return [_arm_from_file('reference', path) for path in self.references]
 
@@ -174,7 +194,7 @@ class Spec:
         """The run ``experiment`` changes options on: see ``best_from``."""
         earlier = self.best_from(experiment)
         if earlier is None:
-            return _arm_from_file('control', self.base_config)
+            return self.base_arm()
         assert earlier.winner
         arm = self.control(earlier) if earlier.winner == 'control' else self.variant(earlier, earlier.winner)
         return Arm('control', arm.name, arm.raw)
@@ -259,4 +279,5 @@ def _experiment(raw: Mapping[str, Any]) -> Experiment:
         winner=raw.get('winner'),
         control=raw.get('control'),
         notes=raw.get('notes', ''),
+        findings=raw.get('findings', ''),
     )

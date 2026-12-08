@@ -65,6 +65,12 @@ def dropped_text_rate(output: str, reference: str) -> float:
     return 1 - _recall(Counter(words(reference)), Counter(words(output)))
 
 
+def routed_out(extracted: str, body: str) -> float:
+    """Share of all extracted words the body serialization leaves out (tables, pictures, furniture...); no gold."""
+    total = len(words(extracted))
+    return 1 - len(words(body)) / total if total else math.nan
+
+
 def gold_metrics(expected: str, gold_all: str, output: str) -> dict[str, float]:
     """One page of a run's output against the gold page under the same serialization (``expected``).
 
@@ -82,8 +88,10 @@ def gold_metrics(expected: str, gold_all: str, output: str) -> dict[str, float]:
     leaked_excluded = sum((leaked & excluded).values())
     n = len(produced) or 1
     shared = sum((want & out).values())
+    precision, recall = (shared / len(produced) if produced else 0.0), shared / len(want_words)
     return {
-        'loss': 1 - _recall(want, out),
+        'loss': 1 - recall,
+        'f1': 2 * precision * recall / (precision + recall) if shared else 0.0,
         'leak': sum(leaked.values()) / n,
         'leak_excluded': leaked_excluded / n,
         'leak_other': (sum(leaked.values()) - leaked_excluded) / n,  # text the gold page does not hold at all
@@ -114,7 +122,9 @@ def label_confusions(
 
     ``leak_from.<group>``: share of the run's body words that are gold words of that group (e.g. a footnote
     labelled as text). ``loss_to.<group>``: share of the gold body words, missing from the run's body, that the run
-    put in that group (e.g. body text labelled as a caption). Each word counts towards one group at most.
+    put in that group (e.g. body text labelled as a caption). ``kept_out.<group>``: share of the gold words of that
+    group kept out of the run's body, i.e. how much of the page's tables, chart labels, captions, footnotes or
+    furniture the parser removed before serialization. Each word counts towards one group at most.
     """
     want, out = Counter(words(gold_body)), Counter(words(run_body))
     if not want:
@@ -128,6 +138,9 @@ def label_confusions(
             hit = unmatched & Counter(words(groups.get(group, '')))
             unmatched -= hit
             scores[f'{direction}.{group}'] = sum(hit.values()) / total if total else math.nan
+    for group in CONFUSION_GROUPS:  # as body.separation, per group: words the gold body also holds are not counted
+        present = Counter(words(gold_groups.get(group, ''))) - want
+        scores[f'kept_out.{group}'] = 1 - _recall(present, out - want)
     return scores
 
 

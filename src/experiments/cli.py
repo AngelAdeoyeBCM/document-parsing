@@ -19,6 +19,7 @@ import logging
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -35,6 +36,7 @@ logger = logging.getLogger(__name__)
 def main(argv: Sequence[str] | None = None) -> int:
     args = _arguments().parse_args(argv)
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(name)s: %(message)s')
+    logging.getLogger('docling_core.types.doc.items.picture.picture').setLevel(logging.WARNING)  # quiet deprecated-annotations migration notice
     return args.handler(args)
 
 
@@ -62,6 +64,7 @@ def _arguments() -> argparse.ArgumentParser:
     log.add_argument('--inventory', type=Path, default=Path('storage/inventory.db'), help="the runs' inventory")
     log.add_argument('--gold', type=Path, default=Path('data/annotation'), help='annotation workspace')
     log.add_argument('--seed', type=int, default=0, help='bootstrap seed')
+    log.add_argument('--rescore', action='store_true', help='score every run again, e.g. after a metric changes')
     log.set_defaults(handler=_log)
     return parser
 
@@ -135,6 +138,8 @@ def _log(args: argparse.Namespace) -> int:
         logger.warning('no strata file at %s; comparisons are over all pages only', spec.strata)
     score = _Scorer(args.inventory, args.gold)
     gold_time = _gold_time(args.gold)
+    if args.rescore:
+        gold_time = max(gold_time, time.time())  # every run then counts as scored before the gold changed
     if not gold_time:
         logger.info('no gold in %s yet: logging the gold-free metrics only', args.gold)
     # Every ready experiment is evaluated, for the dashboard; only the ones asked for are logged again.
@@ -155,7 +160,7 @@ def _log(args: argparse.Namespace) -> int:
                 logger.warning('%s %s: no %s', experiment.id, result.arm.name, ', '.join(missing))
         log_experiment(spec, experiment, results)
         logger.info('%s: logged %d of %d rows', experiment.id, sum(r.status == 'ok' for r in results), len(results))
-    log_dashboard(spec, list(evaluated.values()))
+    log_dashboard(spec, list(evaluated.values()), noise, args.seed)
     return 0
 
 

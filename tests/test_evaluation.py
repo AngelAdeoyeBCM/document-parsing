@@ -23,6 +23,7 @@ from evaluation import (
     gold_metrics,
     label_confusions,
     layout_f1,
+    routed_out,
     split,
 )
 from evaluation.score import EVALUATION_DIR, means, read_csv, write_csv
@@ -89,9 +90,11 @@ def test_gold_metrics_body_mode() -> None:
     assert scores['leak_other'] == pytest.approx(3 / 9)  # 'turkiye', 'page', '1' are nowhere in the gold
     assert scores['separation'] == 0.0
     assert scores['order_gap'] == 0.0  # the shared words are in order; loss and leak are not disorder
+    assert scores['f1'] == pytest.approx(2 * (4 / 9) * (4 / 5) / (4 / 9 + 4 / 5))  # word precision 4/9, recall 4/5
 
     perfect = gold_metrics(gold_body, gold_all, gold_body)
     assert (perfect['loss'], perfect['leak'], perfect['separation'], perfect['order_gap']) == (0.0, 0.0, 1.0, 0.0)
+    assert perfect['f1'] == 1.0
     assert gold_metrics('', gold_all, 'anything') == {}  # nothing expected on this page
 
 
@@ -154,7 +157,20 @@ def test_label_confusions_say_where_body_text_went() -> None:
     assert scores['leak_from.footnote'] == pytest.approx(2 / 5)  # the footnote was labelled as body text
     assert scores['loss_to.caption'] == pytest.approx(1 / 4)  # 'sharply' was put in a caption
     assert scores['leak_from.caption'] == scores['loss_to.footnote'] == scores['leak_from.table'] == 0.0
+    assert scores['kept_out.footnote'] == 0.0 and scores['kept_out.caption'] == 1.0
+    assert math.isnan(scores['kept_out.table'])  # no gold table text on this page
     assert label_confusions('', {}, 'anything', {}) == {}  # no gold body on this page
+
+
+def test_kept_out_ignores_words_the_body_also_holds() -> None:
+    gold_body, gold_groups = 'the rate rose', {'picture': 'the rate 2024 2025'}  # chart axis and legend
+    scores = label_confusions(gold_body, gold_groups, 'the rate rose the 2024', {})
+    assert scores['kept_out.picture'] == pytest.approx(1 / 2)  # '2024' leaked, '2025' kept out; 'the', 'rate' moot
+
+
+def test_routed_out_is_the_share_of_extracted_words_left_out_of_the_body() -> None:
+    assert routed_out('Copper rose Revenue 42', 'Copper rose') == 0.5
+    assert math.isnan(routed_out('', ''))
 
 
 def test_split_is_fixed_by_content_hash() -> None:

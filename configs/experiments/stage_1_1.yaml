@@ -16,6 +16,51 @@ aim: >-
   Assemble), and within Layout only the model: Docling's layout postprocessing (its per-label confidence
   cut-offs and orphan clusters) is held at its defaults and tuned in a later stage. OCR is off throughout: every
   sampled document has an embedded text layer, and OCR is Stage 1.2+.
+hypothesis: >-
+  Docling gives cleaner text than pypdf, our current parser. pypdf garbles some documents and loses structure
+  (columns interleaved, words broken or merged), and it returns everything on the page as one stream: table cells,
+  chart axis labels and legends, captions, footnotes, headers and footers all land in the text we chunk. Docling
+  reads the same text layer but labels every block, so non-body text (tables, pictures and the text inside them,
+  captions, furniture) can be dropped before serialization. If the hypothesis holds, Docling's body text matches
+  pypdf's on garbling and word loss, reads in a better order, and carries far less non-body text.
+# The review's answer to the hypothesis, shown at the top of the dashboard; update it as the gold and runs change.
+conclusion: >-
+  Partly confirmed (2026-12-08: 747 gold pages; intervals over the 39 screening documents with gold). Pre-cleaning
+  is a clear win: with its defaults Docling routes 42% of all extracted words out of the body, keeping 95% of table
+  text, 81% of chart and picture text (axis labels, legends), 81% of headers and footers and 70% of captions out of
+  it, where pypdf keeps out almost none. Body leak falls from 47% to 30% and body-text F1 rises from 61.5% to 75.5%
+  (+14 pp, interval +11 to +17). Clean text and structure are not yet a clear win: Docling's default backend
+  garbles more words (0.6% against 0.3%) and loses more of the full page (2.8% against 1.0%), and its order gap is
+  lower (0.6% against 0.9%), but none of these differences is clear of zero. Garbling sits in a few documents with
+  broken fonts, and both parsers read most pages in order. The pypdfium2 backend (E1) brings garbling to 0.01% and
+  halves dropped text. The costs are clear: 2% of body words lost (pypdf 0.1%) and 5.7 times pypdf's parse time,
+  which table structure off (E3) cuts to 1.3 times with no change to the text. The largest remaining leak is
+  footnotes, sources and disclaimers: only 19% are kept out and they make up half of the body's leak (footnote box
+  F1 0.15), a layout problem for a later stage. Next: E5 combining pypdfium2, table structure off and separators
+  off. Caveat: 471 of 5215 gold boxes still hold docling-parse text awaiting transcription, which can flatter
+  docling-parse on garbling and loss.
+targets:
+  A: Clean text (everything the parser read)
+  B: Pre-cleaning (non-body text removed before serialization)
+  C: Body text (what the serializer keeps, the end result)
+# The Docling-vs-pypdf scorecard at the top of the dashboard: P0 against B0, grouped by target in this order.
+headline:
+  - extracted.garble_rate
+  - extracted.garbled_doc_pages
+  - extracted.loss
+  - extracted.routed_out
+  - body.separation
+  - layout.kept_out.table
+  - layout.kept_out.picture
+  - layout.kept_out.caption
+  - layout.kept_out.footnote
+  - layout.kept_out.furniture
+  - body.f1
+  - body.loss
+  - body.leak
+  - body.leak_other
+  - body.order_gap
+  - seconds_per_page
 base_config: configs/docling_b0.yaml      # B0: STANDARD pipeline, Docling defaults except do_ocr=false
 references: [configs/pypdf_default.yaml]  # P0: pypdf full page text, in every table
 output: outputs/stage_1_1                 # variant runs: <output>/<id>_<variant>_<settings hash>
@@ -24,7 +69,8 @@ split: screen                             # 80 screening documents; the 20 held 
 strata: data/strata.csv                   # doc_id,page,tags: multi_column, table_heavy, garbled, ...
 noise: E0                                 # B0 against its own re-run: a gain must beat this to count
 
-# Targets: A text quality (all extracted text), B layout (labels), C serializer (body text, the end result).
+# Targets: A clean text (all extracted text), B pre-cleaning (labels), C body text (the end result). `why` says
+# what each metric tells us about the hypothesis; it is shown next to the metric on the dashboard.
 metrics:
   extracted.garble_rate:
     label: Garble rate
@@ -32,23 +78,36 @@ metrics:
     description: >-
       Share of words with U+FFFD, (cid:n), private-use or control characters, unexpanded ligatures (ﬁ) or detached
       diacritics, in all output text.
+    why: Broken characters become broken tokens for search and the LLM. The core claim is that Docling garbles less.
   extracted.garble_rate_clean_docs:
     label: Garble rate, clean documents
     target: A
     description: Garble rate without the garbled documents (mean page garble rate of 1% or more).
+    why: Garbling concentrates in a few documents with broken fonts; this shows the background rate everywhere else.
   extracted.garbled_doc_pages:
     label: Pages in garbled documents
     target: A
     description: Share of pages in documents with a mean page garble rate of 1% or more.
+    why: How many pages are unusable from garbling alone, the failure users notice.
   extracted.dropped_text_rate:
     label: Dropped-text rate
     target: A
-    description: Share of text-layer words (pypdf) that appear in no output item.
+    description: Share of text-layer words (pypdf) that appear in no output item. pypdf is 0 by definition.
+    why: Text the parser never read, so no serializer can keep it. Needs no gold, so it covers every page.
   extracted.loss:
     label: Full-text loss
     target: A
     gold: true
     description: Share of gold full-page words missing from all output text (1 − word recall).
+    why: The same question as dropped text, against the hand-checked gold instead of pypdf.
+  extracted.routed_out:
+    label: Text routed out of body
+    target: B
+    better: higher
+    description: >-
+      Share of all extracted words the body serialization leaves out (tables, pictures and their text, captions,
+      footnotes, headers and footers). pypdf is 0: it has no labels to filter on.
+    why: How much text Docling removes before we chunk, on every page. Read with Separation to see if it is the right text.
   layout.f1:
     label: Layout F1
     target: B
@@ -57,42 +116,62 @@ metrics:
     description: >-
       Mean over labels of box F1 against the gold boxes (same label, IoU ≥ 0.5). Per label in pages.csv as
       layout.f1.<label>.
-  layout.leak_from.footnote: {label: Leak from footnotes, target: B, gold: true, description: Share of body output words that are gold footnote text.}
-  layout.leak_from.caption: {label: Leak from captions, target: B, gold: true, description: Share of body output words that are gold caption text.}
-  layout.leak_from.furniture: {label: Leak from headers and footers, target: B, gold: true, description: Share of body output words that are gold page header or footer text.}
-  layout.leak_from.table: {label: Leak from tables, target: B, gold: true, description: Share of body output words that are gold table text.}
-  layout.leak_from.picture: {label: Leak from pictures, target: B, gold: true, description: Share of body output words that are gold text inside pictures.}
-  layout.loss_to.footnote: {label: Loss to footnotes, target: B, gold: true, description: Share of gold body words the run labelled as footnote.}
-  layout.loss_to.caption: {label: Loss to captions, target: B, gold: true, description: Share of gold body words the run labelled as caption.}
-  layout.loss_to.furniture: {label: Loss to headers and footers, target: B, gold: true, description: Share of gold body words the run labelled as page header or footer.}
-  layout.loss_to.table: {label: Loss to tables, target: B, gold: true, description: Share of gold body words the run put in a table.}
-  layout.loss_to.picture: {label: Loss to pictures, target: B, gold: true, description: Share of gold body words the run put inside a picture.}
+    why: Whether blocks get the right label, which decides what the serializer keeps. Strict on box boundaries.
+  layout.kept_out.table: {label: Tables kept out, target: B, better: higher, gold: true, description: Share of gold table words not in the body output., why: Table cells read as prose are noise in chunks; tables are handled separately downstream.}
+  layout.kept_out.picture: {label: Chart and picture text kept out, target: B, better: higher, gold: true, description: 'Share of gold words inside pictures (chart axis labels, legends, data labels) not in the body output.', why: 'Axis ticks and legends ("2019 2020 2021 %") are what pypdf scatters through the text; Docling absorbs them into picture items.'}
+  layout.kept_out.caption: {label: Captions kept out, target: B, better: higher, gold: true, description: Share of gold caption words not in the body output., why: Captions interrupt sentences when read inline; they belong with their figure or table.}
+  layout.kept_out.footnote: {label: Footnotes kept out, target: B, better: higher, gold: true, description: Share of gold footnote words not in the body output., why: 'Footnotes, sources and disclaimers ("Source: Bloomberg") are repetitive noise in body chunks.'}
+  layout.kept_out.furniture: {label: Headers and footers kept out, target: B, better: higher, gold: true, description: Share of gold page header and footer words not in the body output., why: 'Running headers, page numbers and bank names repeat on every page and split sentences across page breaks.'}
+  layout.leak_from.footnote: {label: Leak from footnotes, target: B, gold: true, description: Share of body output words that are gold footnote text., why: Which kind of non-body text makes up the body's leak.}
+  layout.leak_from.caption: {label: Leak from captions, target: B, gold: true, description: Share of body output words that are gold caption text., why: Which kind of non-body text makes up the body's leak.}
+  layout.leak_from.furniture: {label: Leak from headers and footers, target: B, gold: true, description: Share of body output words that are gold page header or footer text., why: Which kind of non-body text makes up the body's leak.}
+  layout.leak_from.table: {label: Leak from tables, target: B, gold: true, description: Share of body output words that are gold table text., why: Which kind of non-body text makes up the body's leak.}
+  layout.leak_from.picture: {label: Leak from pictures, target: B, gold: true, description: Share of body output words that are gold text inside pictures., why: Which kind of non-body text makes up the body's leak.}
+  layout.loss_to.footnote: {label: Loss to footnotes, target: B, gold: true, description: Share of gold body words the run labelled as footnote., why: 'Body text lost by a wrong label, and to which label.'}
+  layout.loss_to.caption: {label: Loss to captions, target: B, gold: true, description: Share of gold body words the run labelled as caption., why: 'Body text lost by a wrong label, and to which label.'}
+  layout.loss_to.furniture: {label: Loss to headers and footers, target: B, gold: true, description: Share of gold body words the run labelled as page header or footer., why: 'Body text lost by a wrong label, and to which label.'}
+  layout.loss_to.table: {label: Loss to tables, target: B, gold: true, description: Share of gold body words the run put in a table., why: 'Body text lost by a wrong label, and to which label.'}
+  layout.loss_to.picture: {label: Loss to pictures, target: B, gold: true, description: Share of gold body words the run put inside a picture., why: 'Body text lost by a wrong label, and to which label.'}
   body.separation:
-    label: Separation rate
+    label: Separation, all non-body text
     target: B
     better: higher
     gold: true
-    description: Share of gold table and figure words kept out of the body output. pypdf scores near 0.
+    description: Share of gold non-body words (tables, pictures, captions, footnotes, furniture) kept out of the body output.
+    why: The overall pre-cleaning score; the kept-out rows split it by kind. pypdf scores near 0.
+  body.f1:
+    label: Body text F1
+    target: C
+    better: higher
+    gold: true
+    description: Harmonic mean of body word precision (1 − leak) and recall (1 − loss).
+    why: One number for clean body text, weighing what is missing against what does not belong.
   body.loss:
     label: Loss rate
     target: C
     gold: true
     description: Share of gold body words missing from the body output (1 − word recall).
+    why: The price of pre-cleaning, body text removed by mistake. pypdf keeps everything, so it is near 0.
   body.leak:
     label: Leak rate
     target: C
     gold: true
     description: Share of body output words not in the gold body text.
+    why: How much of what we would chunk is not body text.
   body.leak_excluded:
     label: Leak of excluded text
     target: C
     gold: true
     description: Leak that is gold table, figure, caption or furniture text.
+    why: The part of leak that better labelling can remove.
   body.leak_other:
-    label: Other leak
+    label: Broken-word leak
     target: C
     gold: true
-    description: Leak the gold page does not hold at all (noise, broken words).
+    description: >-
+      Leak the gold page does not hold at all, so text that was misread rather than mislabelled: merged words
+      (theeconomy), split words (eco nomic), garbled tokens.
+    why: The garbling and word-breaking the hypothesis blames on pypdf, as it reaches the body.
   body.order_gap:
     label: Order gap
     target: C
@@ -100,10 +179,12 @@ metrics:
     description: >-
       Share of the words output and gold share that are out of order (1 − longest common subsequence ÷ shared
       words). Lost and leaked words do not count; 0 is perfect order.
+    why: Structural coherence. Columns read across, or a sidebar spliced into a paragraph, show up here.
   seconds_per_page:
     label: Time per page
     unit: seconds
-    description: Parse seconds per page on the run's device.
+    description: Parse seconds per page on the run's device (GPU for Docling).
+    why: Cost at corpus scale.
 
 experiments:
   - id: E0
@@ -114,6 +195,9 @@ experiments:
     question: Does a second B0 run reproduce the first? Differences here are the noise floor.
     variants:
       rerun: {}
+    findings: >-
+      Deterministic. The re-run matches B0 on every text metric to four decimals; layout F1 differs by 0.03 pp and
+      time by under 1%. The noise floor is near zero, so any gain whose interval clears zero counts.
     metrics: [extracted.garble_rate, extracted.loss, layout.f1, body.loss, body.leak, seconds_per_page]
 
   - id: E1
@@ -124,6 +208,12 @@ experiments:
     question: Does Docling's pypdfium2 backend garble or drop less text than docling-parse?
     variants:
       pypdfium2: {backend: pypdfium2}
+    findings: >-
+      pypdfium2 cuts garbling from 0.60% to 0.01% of words (pages in garbled documents 3.5% to 0%), below pypdf's
+      0.29%, but the garbling sits in a few documents, so the interval just touches zero. The garbling it removes
+      was mostly chart and picture text (1.4% garbled under docling-parse). Clear gains: dropped text halves (3.5%
+      to 1.8%) and body loss falls (2.0% to 1.4%), at the same speed. Watch: layout F1 falls 3.6 pp and broken-word
+      leak rises (2.6% to 3.8%, interval just touches zero), so it splits or joins some words differently.
     metrics:
       - extracted.garble_rate
       - extracted.garble_rate_clean_docs
@@ -148,6 +238,11 @@ experiments:
       egret_medium: {layout_model: layout_egret_medium}
       egret_large: {layout_model: layout_egret_large}
       egret_xlarge: {layout_model: layout_egret_xlarge}
+    findings: >-
+      No layout model beats heron_default. All four lose 2 to 6 pp of layout F1, lose more body text (0.8 to 2.6 pp)
+      and keep less non-body text out. egret_xlarge leaks fewer captions but more footnotes, and is 19% slower.
+      The gold boxes were pre-annotated by heron_default, which favours it, but the margins are consistent. Keep
+      heron_default.
     metrics:
       - layout.f1
       - layout.leak_from.footnote
@@ -168,6 +263,10 @@ experiments:
       Can table structure be switched off for speed without table text falling back into the body?
     variants:
       no_table_structure: {overrides: {do_table_structure: false}}
+    findings: >-
+      Table structure off changes no body metric (identical to four decimals: tables are still detected, only their
+      rows and columns are not rebuilt) and cuts parse time by 77%, from 0.38 to 0.09 s per page, 1.3 times pypdf.
+      Adopt it for text extraction; table structure returns when tables are extracted downstream.
     metrics: [body.loss, body.leak, body.separation, seconds_per_page]
     winner: null
 
@@ -179,6 +278,11 @@ experiments:
     question: Do visible rules as reading-order signals reduce the order gap? No effect with pypdfium2.
     variants:
       no_separators: {use_reading_order_separators: false}
+    findings: >-
+      No effect on its question: the order gap is unchanged (0.56%). On the headline metrics, though, separators
+      off leaks less into the body (0.9 pp less leak, 0.8 pp less broken-word leak) and parses 12% faster, each
+      clear of zero. Provisional, as it was checked on 32 of the 39 gold documents before the re-score; confirm it
+      after the next log and consider it for E5.
     metrics: [body.order_gap, body.loss]
     winner: null
 

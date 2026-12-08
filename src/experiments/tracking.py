@@ -8,10 +8,19 @@ experiment holds one ``dashboard`` run whose artifacts are the charts of ``chart
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
 
 from evaluation import EVALUATION_DIR
 
-from .describe import experiment_description, experiment_name, overview_name, run_description, stage_overview
+from .describe import (
+    experiment_description,
+    experiment_name,
+    glossary,
+    overview_name,
+    run_description,
+    scorecard,
+    stage_overview,
+)
 from .results import ArmResult
 from .spec import Experiment, Spec
 
@@ -19,14 +28,14 @@ NOTE = 'mlflow.note.content'  # rendered as the description in the MLflow UI
 KIND = ('mlflow.experimentKind', 'custom_model_development')  # open in the UI's run table, not the GenAI view
 
 
-def log_overview(spec: Spec) -> str:
+def log_overview(spec: Spec, scorecard: Sequence[tuple[str, list[str]]] = ()) -> str:
     import mlflow  # optional dependency: only logging needs it
 
     experiment_id = mlflow.set_experiment(overview_name(spec)).experiment_id
     client = mlflow.MlflowClient()
     client.set_experiment_tag(experiment_id, *KIND)
     client.set_experiment_tag(experiment_id, 'stage', spec.stage)
-    client.set_experiment_tag(experiment_id, NOTE, stage_overview(spec))
+    client.set_experiment_tag(experiment_id, NOTE, stage_overview(spec, scorecard))
     return experiment_id
 
 
@@ -71,25 +80,43 @@ def log_experiment(spec: Spec, experiment: Experiment, results: Sequence[ArmResu
     return experiment_id
 
 
-def log_dashboard(spec: Spec, experiments: Sequence[tuple[Experiment, Sequence[ArmResult]]]) -> str:
-    """Replace the overview's ``dashboard`` run: the scoreboard and each experiment's chart, as PNGs and as one page."""
+def log_dashboard(
+    spec: Spec,
+    experiments: Sequence[tuple[Experiment, Sequence[ArmResult]]],
+    noise: dict[str, float] | None = None,
+    seed: int = 0,
+) -> str:
+    """Replace the overview's ``dashboard`` run: the Docling-vs-pypdf scorecard, the scoreboard and each experiment's
+    chart, as PNGs and as one page."""
     import mlflow
 
     from .charts import dashboard_html, experiment_chart, scoreboard
+    from .results import best_levers, head_to_head
 
-    experiment_id = log_overview(spec)
+    card: list[tuple[str, list[str]]] = []
+    status: list[tuple[str, object]] = []
+    if spec.headline and spec.references and spec.reference_arms()[0].parsed and spec.base_arm().parsed:
+        reference, docling = head_to_head(spec, seed, noise)
+        card = scorecard(spec, reference, docling, best_levers(spec, experiments))
+        params = docling.params
+        status = [('Documents', params.get('documents')), ('Pages', params.get('pages')),
+                  ('Gold pages', params.get('gold_pages')), ('Split', spec.split),
+                  ('Updated', f'{datetime.now():%Y-%m-%d %H:%M}')]  # fmt: skip
+    experiment_id = log_overview(spec, card)
     client = mlflow.MlflowClient()
     for old in client.search_runs([experiment_id], "tags.dashboard = 'true'"):
         client.delete_run(old.info.run_id)
-    charts = {'scoreboard': ('Scoreboard: every variant against B0', spec.aim, scoreboard(spec, experiments))}
+    charts = {}
     for e, results in experiments:
         if any(r.comparison for r in results):
-            charts[e.id] = (f'{e.id} · {e.title}', e.question, experiment_chart(spec, e, results))
+            charts[e.id] = (f'{e.id} · {e.title}', e.question, e.findings, experiment_chart(spec, e, results))
+    charts['scoreboard'] = ('All levers against B0', spec.aim, '', scoreboard(spec, experiments))
     with mlflow.start_run(experiment_id=experiment_id, run_name='dashboard') as run:
-        mlflow.set_tags({'dashboard': 'true', NOTE: 'Open **dashboard.html** under Artifacts: every gain over B0.'})
-        for name, (_, _, figure) in charts.items():
+        mlflow.set_tags({'dashboard': 'true', NOTE: 'Open **dashboard.html** under Artifacts.'})
+        for name, (*_, figure) in charts.items():
             mlflow.log_figure(figure, f'{name}.png')
-        mlflow.log_text(dashboard_html(spec, list(charts.values())), 'dashboard.html')
+        page = dashboard_html(spec, card, status, list(charts.values()), glossary(spec, spec.metrics))
+        mlflow.log_text(page, 'dashboard.html')
     return run.info.run_id
 
 

@@ -39,6 +39,9 @@ def spec_path(tmp_path: Path) -> Path:
         {
             'stage': '1.1',
             'title': 'Text-only extraction',
+            'hypothesis': 'Docling body text is cleaner than pypdf.',
+            'targets': {'C': 'Body text'},
+            'headline': ['body.loss'],
             'base_config': base.as_posix(),
             'references': [reference.as_posix()],
             'output': (tmp_path / 'stage').as_posix(),
@@ -189,7 +192,7 @@ def test_log_experiment_to_mlflow(spec_path: Path, tmp_path: Path, monkeypatch) 
     assert '`backend`: `default` → `pypdfium2`' in description  # set on the variant only
     assert '## Experiments' in stage_overview(spec)
     assert stage_overview(spec).index('`layout.f1`') < stage_overview(spec).index('`body.loss`')  # B before C
-    assert '| C | `body.loss` | Loss rate |' in description
+    assert '| Body text | `body.loss` | Loss rate |' in description
 
     monkeypatch.setenv('MLFLOW_TRACKING_URI', (tmp_path / 'mlruns').as_uri())
     monkeypatch.setenv('MLFLOW_ALLOW_FILE_STORE', 'true')
@@ -214,6 +217,12 @@ def test_log_experiment_to_mlflow(spec_path: Path, tmp_path: Path, monkeypatch) 
     assert [run.info.run_name for run in dashboards] == ['dashboard']  # logging again replaces it
     charts = {item.path for item in client.list_artifacts(dashboards[0].info.run_id)}
     assert charts == {'dashboard.html', 'scoreboard.png', 'E1.png'}
+    # Docling (B0, 30% loss) against pypdf (P0, 50%): +20 pp; the best lever on B0 is E1 pypdfium2 (+8.3 pp).
+    row = '| Body text | Loss rate ↓ |  | 50.0% | 30.0% | +20.0 pp [+20.0, +20.0] ✓ | E1 pypdfium2: 21.7% (+8.3 pp'
+    assert row in overview.tags['mlflow.note.content']
+    page = (Path(mlflow.artifacts.download_artifacts(run_id=dashboards[0].info.run_id, artifact_path='dashboard.html'))
+            .read_text(encoding='utf-8'))  # fmt: skip
+    assert 'Docling body text is cleaner than pypdf.' in page and '<tr class="better"><td>Loss rate ↓</td>' in page
 
 
 def test_free_gpus_are_those_with_room_most_free_first(monkeypatch) -> None:

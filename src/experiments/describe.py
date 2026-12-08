@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 
 from .results import ArmResult
-from .spec import Experiment, Spec
+from .spec import Experiment, MetricInfo, Spec
 
 STATISTICS = (
     'Every row is compared with the control (B0) on the same pages. A **gain** is the mean of (row − control) over '
@@ -19,6 +19,10 @@ STATISTICS = (
 )
 UNITS = {'share': 'pp', 'seconds': '%'}
 MARKS = {'better': '✓', 'worse': '✗', 'same': '·'}
+ARROWS = {'lower': '↓', 'higher': '↑'}  # which way is better
+SCORECARD = ['group', 'metric', 'what it tells us', 'pypdf (P0)', 'Docling (B0)', 'Docling vs pypdf [95% CI]',
+             'best single lever vs B0']  # fmt: skip
+GLOSSARY = ['group', 'column', 'metric', 'better', 'needs gold', 'definition', 'why it matters']
 
 
 def overview_name(spec: Spec) -> str:
@@ -29,7 +33,7 @@ def experiment_name(spec: Spec, experiment: Experiment) -> str:
     return f'stage-{spec.stage}/{experiment.id} {experiment.title}'
 
 
-def stage_overview(spec: Spec) -> str:
+def stage_overview(spec: Spec, scorecard: Sequence[tuple[str, list[str]]] = ()) -> str:
     experiments = [
         [
             e.id, e.title, e.pipeline_stage, e.target, e.question, len(e.variants),
@@ -39,8 +43,13 @@ def stage_overview(spec: Spec) -> str:
     ]  # fmt: skip
     return _join([
         f'# Stage {spec.stage}: {spec.title}',
-        spec.aim,
+        f'**Hypothesis.** {spec.hypothesis}' if spec.hypothesis else '',
+        f'**Conclusion so far.** {spec.conclusion}' if spec.conclusion else '',
         '**Results:** open the run `dashboard` in this experiment, then `dashboard.html` under Artifacts.',
+        '## Docling vs pypdf' if scorecard else '',
+        _table(SCORECARD, [cells for _, cells in scorecard]) if scorecard else '',
+        '## Aim',
+        spec.aim,
         _pairs([
             ('Spec', _code(spec.path.as_posix())),
             ('Base config', _code(spec.base_config.as_posix())),
@@ -55,7 +64,7 @@ def stage_overview(spec: Spec) -> str:
         ),
         _table(['id', 'title', 'pipeline stage', 'target', 'question', 'variants', 'control', 'winner'], experiments),
         '## Metrics',
-        _metrics(spec.metrics),
+        _metrics(spec, spec.metrics),
         '## Statistics',
         STATISTICS,
     ])  # fmt: skip
@@ -76,6 +85,7 @@ def experiment_description(spec: Spec, experiment: Experiment, results: Sequence
         f'# {experiment.id} · {experiment.title}',
         f'Stage {spec.stage} · pipeline stage: {experiment.pipeline_stage} · target {experiment.target}',
         f'**Question.** {experiment.question}',
+        f'**Findings.** {experiment.findings}' if experiment.findings else '',
         experiment.notes,
         _pairs([
             ('Independent variables', ', '.join(map(_code, changed)) or 'none'),
@@ -89,7 +99,7 @@ def experiment_description(spec: Spec, experiment: Experiment, results: Sequence
         'Every parser option of the control that no variant changes. All rows also share the input manifest.',
         _table(['option', 'value'], fixed),
         '## Metrics',
-        _metrics({m: spec.info(m) for m in metrics}),
+        _metrics(spec, {m: spec.info(m) for m in metrics}),
         '## Statistics',
         STATISTICS,
         f'## Results ({spec.split_of(experiment)} split, updated {datetime.now():%Y-%m-%d %H:%M})',
@@ -104,6 +114,40 @@ def experiment_description(spec: Spec, experiment: Experiment, results: Sequence
             [[_code(r.arm.name), *(_gain(spec, r.overall(m)) for m in metrics)] for r in results if r.comparison],
         ),
     ])  # fmt: skip
+
+
+def scorecard(
+    spec: Spec, reference: ArmResult, docling: ArmResult, best: Mapping[str, tuple[str, ArmResult, dict]]
+) -> list[tuple[str, list[str]]]:
+    """The Docling-vs-pypdf rows, in headline order: (verdict of Docling against pypdf, cells under SCORECARD)."""
+    rows = []
+    for metric in spec.headline:
+        info, row = spec.info(metric), docling.overall(metric)
+        lever = '—'
+        if metric in best:
+            experiment_id, result, gain = best[metric]
+            lever = f'{experiment_id} {result.arm.name}: {_mean(spec, metric, result.means.get(metric))} ({_gain(spec, gain)})'
+        cells = [
+            spec.target_name(info.target),
+            f'{info.label} {ARROWS[info.better]}',
+            info.why or info.description,
+            _mean(spec, metric, reference.means.get(metric)),
+            _mean(spec, metric, docling.means.get(metric)),
+            _gain(spec, row),
+            lever,
+        ]
+        rows.append((row['verdict'] if row else 'same', cells))
+    return rows
+
+
+def glossary(spec: Spec, metrics: Mapping[str, MetricInfo]) -> list[list[str]]:
+    """Metric glossary rows under GLOSSARY, grouped by target."""
+    ordered = sorted(metrics.values(), key=lambda i: i.target or '~')  # stable: spec order within a target
+    return [
+        [spec.target_name(i.target), _code(i.column), i.label, i.better, 'yes' if i.gold else 'no', i.description,
+         i.why]
+        for i in ordered
+    ]  # fmt: skip
 
 
 def run_description(spec: Spec, experiment: Experiment, result: ArmResult) -> str:
@@ -136,11 +180,8 @@ def _changes(spec: Spec, experiment: Experiment, result: ArmResult) -> str:
     return ', '.join(changes) or 'none'
 
 
-def _metrics(metrics: dict) -> str:
-    """Metric glossary rows, grouped by target (A text quality, B layout, C serializer)."""
-    ordered = sorted(metrics.values(), key=lambda i: i.target or '~')  # stable: spec order within a target
-    rows = [[i.target, _code(i.column), i.label, i.better, 'yes' if i.gold else 'no', i.description] for i in ordered]
-    return _table(['target', 'column', 'metric', 'better', 'needs gold', 'definition'], rows)
+def _metrics(spec: Spec, metrics: Mapping[str, MetricInfo]) -> str:
+    return _table(GLOSSARY, glossary(spec, metrics))
 
 
 def _gain(spec: Spec, row: dict | None) -> str:
@@ -154,7 +195,7 @@ def _gain(spec: Spec, row: dict | None) -> str:
 def _mean(spec: Spec, metric: str, value: float | None) -> str:
     if value is None:
         return 'n/a'
-    return f'{100 * value:.1f}%' if spec.info(metric).unit == 'share' else f'{value:.3f}'
+    return f'{100 * value:.1f}%' if spec.info(metric).unit == 'share' else f'{value:.3f} s'
 
 
 def _code(value: object) -> str:

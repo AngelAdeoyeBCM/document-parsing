@@ -52,7 +52,7 @@ def evaluate(
     Runs scored before ``gold_time`` are scored again, so every run is compared against the same gold.
     """
     split = spec.split_of(experiment)
-    metrics = experiment.metrics
+    metrics = spec.compared(experiment)
     strata = spec.strata if spec.strata and spec.strata.is_file() else None
     control, arms = spec.control(experiment), spec.arms(experiment)
     for arm in arms:  # all first: every run is compared with the control
@@ -63,17 +63,7 @@ def evaluate(
         if not arm.parsed:
             results.append(ArmResult(arm, 'not parsed'))
             continue
-        evaluation = arm.run_dir / EVALUATION_DIR
-        means = json.loads((evaluation / 'metrics.json').read_text(encoding='utf-8'))
-        prefix = '' if split == 'all' else f'{split}/'
-        results.append(
-            ArmResult(
-                arm,
-                'ok',
-                params=json.loads((evaluation / 'params.json').read_text(encoding='utf-8')),
-                means={m: means[prefix + m] for m in metrics if prefix + m in means},
-            )
-        )
+        results.append(_loaded(arm, metrics, split))
     control_means = next((r.means for r in results if r.arm.role == 'control'), {})
     for result in results:
         arm = result.arm
@@ -83,6 +73,43 @@ def evaluate(
                 _orient(row, spec.info(row['metric']), control_means.get(row['metric'])) for row in read_csv(path)
             ]
     return results
+
+
+def head_to_head(spec: Spec, seed: int = 0, noise: dict[str, float] | None = None) -> tuple[ArmResult, ArmResult]:
+    """The first reference (pypdf) and the base config (B0) on the headline metrics, over the spec's split.
+
+    B0's comparison is oriented as its gain over the reference: positive means Docling beats pypdf. Both runs must be
+    parsed and scored (``evaluate`` scores them with every experiment).
+    """
+    split, metrics = spec.split, list(spec.headline)
+    reference, docling = _loaded(spec.reference_arms()[0], metrics, split), _loaded(spec.base_arm(), metrics, split)
+    strata = spec.strata if spec.strata and spec.strata.is_file() else None
+    path = compare_runs(reference.arm.run_dir, docling.arm.run_dir, metrics, None if split == 'all' else split,
+                        strata, seed)  # fmt: skip
+    docling.comparison = [
+        _orient(row, spec.info(row['metric']), reference.means.get(row['metric'])) for row in read_csv(path)
+    ]
+    judge([docling], noise or {})
+    return reference, docling
+
+
+def best_levers(
+    spec: Spec, experiments: Sequence[tuple[Experiment, Sequence[ArmResult]]]
+) -> dict[str, tuple[str, ArmResult, dict[str, Any]]]:
+    """Per metric, the variant with the biggest overall gain over B0 that beats it: (experiment id, result, row)."""
+    best: dict[str, tuple[str, ArmResult, dict[str, Any]]] = {}
+    for experiment, results in experiments:
+        if experiment.id == spec.noise:
+            continue
+        for result in results:
+            if result.arm.role != 'variant':
+                continue
+            for row in result.comparison:
+                metric = row['metric']
+                beats = row['stratum'] == 'all' and row.get('verdict') == 'better'
+                if beats and (metric not in best or row['gain'] > best[metric][2]['gain']):
+                    best[metric] = (experiment.id, result, row)
+    return best
 
 
 def noise_floor(results: Sequence[ArmResult]) -> dict[str, float]:
@@ -100,6 +127,19 @@ def judge(results: Sequence[ArmResult], noise: dict[str, float]) -> None:
     for result in results:
         for row in result.comparison:
             row['verdict'] = _verdict(row, noise.get(row['metric'], 0.0))
+
+
+def _loaded(arm: Arm, metrics: Sequence[str], split: str) -> ArmResult:
+    """A parsed, scored run's params and its metric means on ``split``."""
+    evaluation = arm.run_dir / EVALUATION_DIR
+    means = json.loads((evaluation / 'metrics.json').read_text(encoding='utf-8'))
+    prefix = '' if split == 'all' else f'{split}/'
+    return ArmResult(
+        arm,
+        'ok',
+        params=json.loads((evaluation / 'params.json').read_text(encoding='utf-8')),
+        means={m: means[prefix + m] for m in metrics if prefix + m in means},
+    )
 
 
 def _orient(row: dict[str, str], info: MetricInfo, control_mean: float | None) -> dict[str, Any]:
