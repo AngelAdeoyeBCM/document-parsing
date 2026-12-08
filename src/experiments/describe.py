@@ -151,7 +151,11 @@ def glossary(spec: Spec, metrics: Mapping[str, MetricInfo]) -> list[list[str]]:
 
 
 def run_description(spec: Spec, experiment: Experiment, result: ArmResult) -> str:
-    rows = [[r['metric'], r['stratum'], _gain(spec, r), r['pages'], r['documents']] for r in result.comparison]
+    """Overall gains only: MLflow cuts descriptions at 8000 characters, and per stratum there are hundreds of rows;
+    those are in the run's ``comparison.json`` and the experiment's chart."""
+    rows = [
+        [r['metric'], _gain(spec, r), r['pages'], r['documents']] for r in result.comparison if r['stratum'] == 'all'
+    ]
     parts = [
         f'**{result.arm.role}** {_code(result.arm.name)} in {experiment.id} · {experiment.title}',
         f'Run directory: {_code(result.arm.run_dir.as_posix())}',
@@ -159,8 +163,9 @@ def run_description(spec: Spec, experiment: Experiment, result: ArmResult) -> st
     ]
     if rows:
         parts += [
-            f'### Gain over the control, by stratum ({spec.split_of(experiment)} split)',
-            _table(['metric', 'stratum', 'gain [95% CI]', 'pages', 'documents'], rows),
+            f'### Gain over the control ({spec.split_of(experiment)} split)',
+            _table(['metric', 'gain [95% CI]', 'pages', 'documents'], rows),
+            'Per stratum: **comparison.json** under Artifacts, and the experiment chart on the dashboard.',
         ]
     return _join(parts)
 
