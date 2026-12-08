@@ -218,7 +218,7 @@ def test_log_experiment_to_mlflow(spec_path: Path, tmp_path: Path, monkeypatch) 
     charts = {item.path for item in client.list_artifacts(dashboards[0].info.run_id)}
     assert charts == {'dashboard.html', 'scoreboard.png', 'E1.png'}
     # Docling (B0, 30% loss) against pypdf (P0, 50%): +20 pp; the best lever on B0 is E1 pypdfium2 (+8.3 pp).
-    row = '| Body text | Loss rate ↓ |  | 50.0% | 30.0% | +20.0 pp [+20.0, +20.0] ✓ | E1 pypdfium2: 21.7% (+8.3 pp'
+    row = '| Body text | Loss rate ↓ |  | 50.0% | 30.0% | +20.0 pp [+20.0, +20.0] ✓ | n/a | E1 pypdfium2: 21.7% (+8.3 pp'
     assert row in overview.tags['mlflow.note.content']
     page = (Path(mlflow.artifacts.download_artifacts(run_id=dashboards[0].info.run_id, artifact_path='dashboard.html'))
             .read_text(encoding='utf-8'))  # fmt: skip
@@ -259,14 +259,15 @@ def test_strata_tag_documents_and_gold_pages() -> None:
         'h1': {'source': 'bank/a.pdf', 'stratum': {'density': 'dense', 'imagery': 'illustrated'}},
         'h2': {'source': 'bank/b.pdf', 'stratum': {'density': 'light', 'imagery': 'text'}},
     }
-    pypdf_pages = [
+    pypdf = [
         {'doc_id': 'a', 'extracted.garbled_doc_pages': '0.0'},
-        {'doc_id': 'b', 'extracted.garbled_doc_pages': '1.0'},
+        {'doc_id': 'b', 'extracted.garbled_doc_pages': '0.0'},
     ]
-    rows = strata_rows(documents, {'h1': gold}, pypdf_pages)
+    docling = [{'doc_id': 'b', 'extracted.garbled_doc_pages': '1.0'}]  # garbled by any run: garbled_text
+    rows = strata_rows(documents, {'h1': gold}, [pypdf, docling])
     assert rows == [
-        {'doc_id': 'a', 'page': '', 'tags': 'density_dense imagery_illustrated'},
+        {'doc_id': 'a', 'page': '', 'tags': 'density_dense imagery_illustrated clean_text'},
         {'doc_id': 'a', 'page': 1, 'tags': 'multi_column tables'},
         {'doc_id': 'a', 'page': 2, 'tags': 'chart_text'},  # page 3 has no tag, so no row
-        {'doc_id': 'b', 'page': '', 'tags': 'density_light imagery_text pypdf_garbled'},
+        {'doc_id': 'b', 'page': '', 'tags': 'density_light imagery_text garbled_text'},
     ]

@@ -31,9 +31,13 @@ conclusion: >-
   it, where pypdf keeps out almost none. Body leak falls from 47% to 30% and body-text F1 rises from 61.5% to 75.5%
   (+14 pp, interval +11 to +17). Clean text and structure are not yet a clear win: Docling's default backend
   garbles more words (0.6% against 0.3%) and loses more of the full page (2.8% against 1.0%), and its order gap is
-  lower (0.6% against 0.9%), but none of these differences is clear of zero. Garbling sits in a few documents with
-  broken fonts, and both parsers read most pages in order. The pypdfium2 backend (E1) brings garbling to 0.01% and
-  halves dropped text. The costs are clear: 2% of body words lost (pypdf 0.1%) and 5.7 times pypdf's parse time,
+  lower (0.6% against 0.9%), but none of these differences is clear of zero. Garbling is confined to 4 of the 100
+  documents and none has a broken text layer, so none needs OCR: each is garbled by one parser and read cleanly by
+  another (pypdf outputs NUL characters for one GS note and leaves fi/fl ligatures unexpanded in another;
+  docling-parse returns replacement characters for two DB notes, mostly in chart text), and the pypdfium2 backend
+  (E1) reads all four cleanly. Without those four documents both parsers garble under 0.02% of words, and Docling's
+  extra full-page loss shrinks from 1.8 pp to 0.8 pp, not clear of zero. Both parsers read most pages in order, and
+  pypdfium2 also halves dropped text. The costs are clear: 2% of body words lost (pypdf 0.1%) and 5.7 times pypdf's parse time,
   which table structure off (E3) cuts to 1.3 times with no change to the text. The largest remaining leak is
   footnotes, sources and disclaimers: only 19% are kept out and they make up half of the body's leak (footnote box
   F1 0.15), a layout problem for a later stage. Next: E5 combining pypdfium2, table structure off and separators
@@ -66,7 +70,7 @@ references: [configs/pypdf_default.yaml]  # P0: pypdf full page text, in every t
 output: outputs/stage_1_1                 # variant runs: <output>/<id>_<variant>_<settings hash>
 configs: configs/stage_1_1                # generated run configs
 split: screen                             # 80 screening documents; the 20 held out wait for E6
-strata: data/strata.csv                   # `experiments strata`: density, imagery, pypdf_garbled, tables, footnotes, chart_text, multi_column
+strata: data/strata.csv                   # `experiments strata`: density, imagery, garbled_text/clean_text, tables, footnotes, chart_text, multi_column
 noise: E0                                 # B0 against its own re-run: a gain must beat this to count
 
 # Targets: A clean text (all extracted text), B pre-cleaning (labels), C body text (the end result). `why` says
@@ -210,8 +214,9 @@ experiments:
       pypdfium2: {backend: pypdfium2}
     findings: >-
       pypdfium2 cuts garbling from 0.60% to 0.01% of words (pages in garbled documents 3.5% to 0%), below pypdf's
-      0.29%, but the garbling sits in a few documents, so the interval just touches zero. The garbling it removes
-      was mostly chart and picture text (1.4% garbled under docling-parse). Clear gains: dropped text halves (3.5%
+      0.29%, but the garbling sits in a few documents, so the interval just touches zero. docling-parse garbles two
+      DB notes (replacement characters, mostly chart and caption text) that pypdf and pypdfium2 read cleanly: a font
+      decoding fault in docling-parse, not a broken text layer, so a backend fixes it and OCR is not needed. Clear gains: dropped text halves (3.5%
       to 1.8%) and body loss falls (2.0% to 1.4%), at the same speed. Watch: layout F1 falls 3.6 pp and broken-word
       leak rises (2.6% to 3.8%, interval just touches zero), so it splits or joins some words differently.
     metrics:

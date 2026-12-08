@@ -10,15 +10,19 @@ from __future__ import annotations
 
 import json
 import math
+import statistics
+from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from evaluation import EVALUATION_DIR, compare_runs
-from evaluation.score import read_csv
+from evaluation.score import GARBLED_DOCUMENT, as_number, read_csv
 
 from .spec import Arm, Experiment, MetricInfo, Spec
+
+CLEAN_STRATUM = 'clean_text'  # documents no scored run garbles (``experiments strata``)
 
 
 @dataclass
@@ -29,8 +33,8 @@ class ArmResult:
     means: dict[str, float] = field(default_factory=dict)  # metric means on the experiment's split
     comparison: list[dict[str, Any]] = field(default_factory=list)  # against the control, per metric and stratum
 
-    def overall(self, metric: str) -> dict[str, Any] | None:
-        return next((r for r in self.comparison if r['metric'] == metric and r['stratum'] == 'all'), None)
+    def overall(self, metric: str, stratum: str = 'all') -> dict[str, Any] | None:
+        return next((r for r in self.comparison if r['metric'] == metric and r['stratum'] == stratum), None)
 
 
 def stale(run_dir: Path, gold_time: float = 0.0) -> bool:
@@ -110,6 +114,57 @@ def best_levers(
                 if beats and (metric not in best or row['gain'] > best[metric][2]['gain']):
                     best[metric] = (experiment.id, result, row)
     return best
+
+
+def garble_sources(
+    spec: Spec, experiments: Sequence[tuple[Experiment, Sequence[ArmResult]]]
+) -> tuple[list[str], list[list[str]]]:
+    """Where the garbling comes from: (header, rows), one row per document some run garbles.
+
+    The runs are the references, B0 and the variants of experiments that change the PDF backend; each cell is the
+    document's mean page garble rate, with the element kinds garbled at ``GARBLED_DOCUMENT`` or more. If any run
+    reads a document cleanly, its text layer is sound and the others decode it badly; only a document every run
+    garbles has a broken text layer, which OCR would fix.
+    """
+    runs = {arm.name: arm.run_dir for arm in spec.reference_arms()} | {'B0': spec.base_arm().run_dir}
+    for experiment, results in experiments:
+        if 'backend' in spec.changed(experiment):
+            runs |= {f'{experiment.id} {r.arm.name}': r.arm.run_dir for r in results if r.arm.role == 'variant'}
+    rates: dict[str, dict[str, dict[str, float]]] = {}  # run -> doc_id -> garble column -> mean
+    for name, run_dir in runs.items():
+        path = run_dir / EVALUATION_DIR / 'pages.csv'
+        if not path.is_file():
+            continue
+        found: dict[str, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
+        for row in read_csv(path):
+            if spec.split in ('all', row['split']):
+                for key, value in row.items():
+                    if key.startswith('extracted.garble_rate') and (number := as_number(value)) is not None:
+                        found[row['doc_id']][key].append(number)
+        rates[name] = {doc: {k: statistics.fmean(v) for k, v in by.items()} for doc, by in found.items()}
+
+    def rate(run: str, doc: str, key: str = 'extracted.garble_rate') -> float:
+        return rates[run].get(doc, {}).get(key, 0.0)
+
+    rows = []
+    garbled = sorted({doc for run in rates for doc in rates[run] if rate(run, doc) >= GARBLED_DOCUMENT})
+    for doc in sorted(garbled, key=lambda d: -max(rate(run, d) for run in rates)):
+        cells = []
+        for run, by_doc in rates.items():
+            kinds = [
+                f'{key.rsplit(".", 1)[1].replace("_", " ")} {value:.0%}'
+                for key, value in by_doc.get(doc, {}).items()
+                if key.count('.') == 2 and value >= GARBLED_DOCUMENT
+            ]
+            cells.append(f'{rate(run, doc):.2%}' + (f' ({", ".join(kinds)})' if kinds else ''))
+        clean = [run for run in rates if rate(run, doc) < GARBLED_DOCUMENT]
+        verdict = (
+            f'text layer sound, read cleanly by {", ".join(clean)}'
+            if clean
+            else 'every parser garbles it: OCR candidate'
+        )
+        rows.append([doc, *cells, verdict])
+    return ['document', *rates, 'diagnosis'], rows
 
 
 def noise_floor(results: Sequence[ArmResult]) -> dict[str, float]:

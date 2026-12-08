@@ -147,11 +147,11 @@ def _strata(args: argparse.Namespace) -> int:
     spec = Spec.load(args.spec)
     if not spec.strata or not spec.references:
         raise SystemExit(f'{args.spec} needs `strata:` and a pypdf reference')
-    pages = spec.reference_arms()[0].run_dir / EVALUATION_DIR / 'pages.csv'
-    if not pages.is_file():
-        raise SystemExit(f'no {pages}: run `experiments log` once to score the reference')
+    scored = [arm.run_dir / EVALUATION_DIR / 'pages.csv' for arm in (spec.reference_arms()[0], spec.base_arm())]
+    if missing := [p.as_posix() for p in scored if not p.is_file()]:
+        raise SystemExit(f'no {", ".join(missing)}: run `experiments log` once to score the reference and B0')
     workspace = Workspace(args.gold)
-    rows = strata_rows(workspace.documents(), load_gold(workspace), read_csv(pages))
+    rows = strata_rows(workspace.documents(), load_gold(workspace), [read_csv(p) for p in scored])
     write_csv(rows, spec.strata)
     counts = Counter(tag for row in rows for tag in str(row['tags']).split())
     logger.info('wrote %s: %s', spec.strata, ', '.join(f'{tag} {n}' for tag, n in sorted(counts.items())))

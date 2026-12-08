@@ -73,9 +73,11 @@ def dashboard_html(
     status: Sequence[tuple[str, object]],
     charts: Sequence[tuple[str, str, str, Figure]],
     glossary: Sequence[Sequence[str]],
+    garbling: tuple[Sequence[str], Sequence[Sequence[str]]] = ((), ()),
 ) -> str:
-    """One page, top-down: the hypothesis and conclusion, the Docling-vs-pypdf scorecard, each experiment's
-    question, findings and chart, then the metric glossary and how the statistics work."""
+    """One page, top-down: the hypothesis and conclusion, the Docling-vs-pypdf scorecard, where the garbling comes
+    from (``results.garble_sources``), each experiment's question, findings and chart, then the metric glossary and
+    how the statistics work."""
     esc = html.escape
     facts = ''.join(f'<span><b>{esc(k)}</b> {esc(str(v))}</span>' for k, v in status)
     rows, group = [], None
@@ -96,6 +98,21 @@ def dashboard_html(
         + f'<img src="data:image/png;base64,{_png(figure)}"></section>'
         for title, question, findings, figure in charts
     )
+    header_g, rows_g = garbling
+    garbled = (
+        (
+            '<h2>Where the garbling comes from</h2><p>Every document some parser garbles (a mean page garble rate of 1% '
+            'or more), with its garble rate under each parser and the elements it sits in. A document one parser reads '
+            'cleanly has a sound text layer: the others decode its fonts badly, and a better backend fixes it, not OCR. '
+            'Only a document every parser garbles needs OCR. The scorecard column "without garbled documents" repeats '
+            'each comparison on the other documents.</p>'
+            f'<table class="terms"><tr>{"".join(f"<th>{esc(c)}</th>" for c in header_g)}</tr>'
+            + ''.join('<tr>' + ''.join(f'<td>{esc(c)}</td>' for c in row) + '</tr>' for row in rows_g)
+            + '</table>'
+        )
+        if rows_g
+        else ''
+    )
     terms = ''.join('<tr>' + ''.join(f'<td>{esc(str(c).strip("`"))}</td>' for c in row) + '</tr>' for row in glossary)
     return (
         f'<!doctype html><meta charset="utf-8"><title>Stage {spec.stage} dashboard</title><style>{_CSS}</style>'
@@ -106,7 +123,7 @@ def dashboard_html(
         + '<h2>Docling vs pypdf</h2><p>Means on the screening pages; ↓ lower is better, ↑ higher is better. '
         'The gain is Docling (B0, defaults) minus pypdf, turned so that positive favours Docling. The last column '
         'is the best single setting change on B0 found so far, which the combined config (E5) would build on.</p>'
-        f'<p>{legend}</p><table class="score"><tr>{header}</tr>{"".join(rows)}</table>'
+        f'<p>{legend}</p><table class="score"><tr>{header}</tr>{"".join(rows)}</table>{garbled}'
         f'<h2>Experiments: what each lever changes on B0</h2><p>{_GRID_HELP}</p>{sections}'
         f'<h2>Metrics</h2><table class="terms"><tr>{"".join(f"<th>{c}</th>" for c in GLOSSARY)}</tr>{terms}</table>'
         f'<h2>Statistics</h2><p>{esc(STATISTICS).replace("**", "")}</p>'
@@ -127,7 +144,7 @@ _CSS = (
     'th{background:#fafafa}tr.group th{background:#eef1f5;font-size:1em;padding-top:10px}'
     f'.score tr.better td:nth-child(5){{background:{COLOURS["better"]}}}'
     f'.score tr.worse td:nth-child(5){{background:{COLOURS["worse"]}}}'
-    '.score td:nth-child(3),.score td:nth-child(4),.score td:nth-child(5){white-space:nowrap;'
+    '.score td:nth-child(3),.score td:nth-child(4),.score td:nth-child(5),.score td:nth-child(6){white-space:nowrap;'
     'font-variant-numeric:tabular-nums}.score td:nth-child(2){color:#555;max-width:420px}'
     '.question{color:#555;font-style:italic}.findings{background:#f6f7f9;padding:8px 12px}img{max-width:100%}'
     '.key{display:inline-block;width:14px;height:14px;margin:0 4px 0 14px;vertical-align:middle;'

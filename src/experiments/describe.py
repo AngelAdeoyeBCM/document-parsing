@@ -6,7 +6,7 @@ import json
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 
-from .results import ArmResult
+from .results import CLEAN_STRATUM, ArmResult
 from .spec import Experiment, MetricInfo, Spec
 
 STATISTICS = (
@@ -21,7 +21,7 @@ UNITS = {'share': 'pp', 'seconds': '%'}
 MARKS = {'better': '✓', 'worse': '✗', 'same': '·'}
 ARROWS = {'lower': '↓', 'higher': '↑'}  # which way is better
 SCORECARD = ['group', 'metric', 'what it tells us', 'pypdf (P0)', 'Docling (B0)', 'Docling vs pypdf [95% CI]',
-             'best single lever vs B0']  # fmt: skip
+             'same, without garbled documents', 'best single lever vs B0']  # fmt: skip
 GLOSSARY = ['group', 'column', 'metric', 'better', 'needs gold', 'definition', 'why it matters']
 
 
@@ -134,6 +134,7 @@ def scorecard(
             _mean(spec, metric, reference.means.get(metric)),
             _mean(spec, metric, docling.means.get(metric)),
             _gain(spec, row),
+            _gain(spec, docling.overall(metric, CLEAN_STRATUM)),
             lever,
         ]
         rows.append((row['verdict'] if row else 'same', cells))
@@ -194,13 +195,17 @@ def _gain(spec: Spec, row: dict | None) -> str:
     if row is None:
         return 'n/a'
     unit = UNITS[spec.info(row['metric']).unit]
-    return f'{row["gain"]:+.1f} {unit} [{row["low"]:+.1f}, {row["high"]:+.1f}] {MARKS[row["verdict"]]}'
+    d = 1 if max(abs(row['low']), abs(row['high'])) >= 0.1 else 3  # tiny rates such as garbling would read +0.0
+    gain, low, high = (round(row[k], d) + 0.0 for k in ('gain', 'low', 'high'))  # + 0.0: no '-0.000'
+    return f'{gain:+.{d}f} {unit} [{low:+.{d}f}, {high:+.{d}f}] {MARKS[row["verdict"]]}'
 
 
 def _mean(spec: Spec, metric: str, value: float | None) -> str:
     if value is None:
         return 'n/a'
-    return f'{100 * value:.1f}%' if spec.info(metric).unit == 'share' else f'{value:.3f} s'
+    if spec.info(metric).unit == 'share':
+        return f'{100 * value:.1f}%' if value >= 0.001 or not value else f'{100 * value:.3f}%'
+    return f'{value:.3f} s'
 
 
 def _code(value: object) -> str:

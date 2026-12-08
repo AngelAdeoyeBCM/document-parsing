@@ -21,7 +21,7 @@ from .describe import (
     scorecard,
     stage_overview,
 )
-from .results import ArmResult
+from .results import CLEAN_STRATUM, ArmResult
 from .spec import Experiment, Spec
 
 NOTE = 'mlflow.note.content'  # rendered as the description in the MLflow UI
@@ -91,7 +91,7 @@ def log_dashboard(
     import mlflow
 
     from .charts import dashboard_html, experiment_chart, scoreboard
-    from .results import best_levers, head_to_head
+    from .results import best_levers, garble_sources, head_to_head
 
     card: list[tuple[str, list[str]]] = []
     status: list[tuple[str, object]] = []
@@ -115,14 +115,24 @@ def log_dashboard(
         mlflow.set_tags({'dashboard': 'true', NOTE: 'Open **dashboard.html** under Artifacts.'})
         for name, (*_, figure) in charts.items():
             mlflow.log_figure(figure, f'{name}.png')
-        page = dashboard_html(spec, card, status, list(charts.values()), glossary(spec, spec.metrics))
+        garbling = garble_sources(spec, experiments)
+        page = dashboard_html(spec, card, status, list(charts.values()), glossary(spec, spec.metrics), garbling)
+        if garbling[1]:
+            header, rows = garbling
+            mlflow.log_table({c: [row[i] for row in rows] for i, c in enumerate(header)}, 'garbling.json')
         mlflow.log_text(page, 'dashboard.html')
     return run.info.run_id
 
 
 def _metrics(result: ArmResult) -> dict[str, float]:
-    """Means, then each metric's gain over the control (``gain/<m>``, positive = better; see results.py)."""
-    return dict(result.means) | {f'gain/{row["metric"]}': row['gain'] for row in _overall(result)}
+    """Means, then each metric's gain over the control (``gain/<m>``, positive = better; see results.py) and the
+    same without the garbled documents (``gain_clean_text/<m>``)."""
+    clean = [row for row in result.comparison if row['stratum'] == CLEAN_STRATUM]
+    return (
+        dict(result.means)
+        | {f'gain/{row["metric"]}': row['gain'] for row in _overall(result)}
+        | {f'gain_{CLEAN_STRATUM}/{row["metric"]}': row['gain'] for row in clean}
+    )
 
 
 def _overall(result: ArmResult) -> list[dict]:

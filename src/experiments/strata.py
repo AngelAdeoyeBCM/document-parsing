@@ -2,7 +2,8 @@
 
 Document tags (blank page: every page of the document):
 - ``density_<band>``, ``imagery_<band>``: the dataset's sampling strata (``documents.json``).
-- ``pypdf_garbled``: documents the pypdf reference run's scores flag as garbled (``extracted.garbled_doc_pages``).
+- ``garbled_text``: documents a scored run (the pypdf reference, B0) flags as garbled (``extracted.garbled_doc_pages``);
+  ``clean_text``: the rest, so every comparison is also shown without the documents whose text a parser breaks.
 Page tags, on gold pages, from the gold labels:
 - ``tables``, ``footnotes``: the page holds at least one such box.
 - ``chart_text``: pictures on the page hold ``CHART_WORDS`` words or more (axis labels, legends, data labels), the
@@ -24,6 +25,8 @@ from evaluation.metrics import words
 from evaluation.score import as_number
 from parsing.core import PICTURE_TEXT, serialize_elements
 
+from .results import CLEAN_STRATUM
+
 PAGE_TAGS = {'table': 'tables', 'footnote': 'footnotes'}
 COLUMN_LABELS = {'text', 'list_item', 'section_header'}
 CHART_WORDS = 20
@@ -33,16 +36,18 @@ COLUMN_OVERLAP = 0.05
 def strata_rows(
     documents: Mapping[str, Mapping[str, Any]],
     gold: Mapping[str, DoclingDocument],
-    pypdf_pages: Iterable[Mapping[str, str]],
+    run_pages: Iterable[Iterable[Mapping[str, str]]],
 ) -> list[dict[str, object]]:
-    """``documents`` and ``gold`` keyed by hash_id (``Dataset.documents``, ``load_gold``); ``pypdf_pages`` is the
-    reference run's ``pages.csv``."""
-    garbled = {row['doc_id'] for row in pypdf_pages if as_number(row.get('extracted.garbled_doc_pages'))}
+    """``documents`` and ``gold`` keyed by hash_id (``Dataset.documents``, ``load_gold``); ``run_pages`` are scored
+    runs' ``pages.csv`` rows."""
+    garbled = {
+        row['doc_id'] for pages in run_pages for row in pages if as_number(row.get('extracted.garbled_doc_pages'))
+    }
     rows: list[dict[str, object]] = []
     for hash_id, document in documents.items():
         doc_id, stratum = Path(document['source']).stem, document['stratum']
         tags = [f'density_{stratum["density"]}', f'imagery_{stratum["imagery"]}']
-        tags += ['pypdf_garbled'] if doc_id in garbled else []
+        tags.append('garbled_text' if doc_id in garbled else CLEAN_STRATUM)
         rows.append({'doc_id': doc_id, 'page': '', 'tags': ' '.join(tags)})
         if hash_id in gold:
             for page, found in sorted(page_tags(gold[hash_id]).items()):
