@@ -8,6 +8,7 @@
    experiment to its own MLflow experiment (``stage-<stage>/<id> <title>``), with a stage overview alongside.
    Before the gold is collected only the gold-free metrics are filled in; once ``annotation collect`` writes or
    updates it, the next ``log`` scores every run again.
+   ``experiments strata <spec>`` writes the spec's strata file first, so each gain is also shown per stratum.
 4. Review and set ``winner:`` in the spec. An experiment with ``control: base`` never waits for a winner; one with
    ``control: <id>`` is skipped until that experiment's winner is set.
 """
@@ -57,6 +58,11 @@ def _arguments() -> argparse.ArgumentParser:
     run.add_argument('--gpus', help='comma-separated GPU indices as nvidia-smi numbers them (default: every free one)')
     run.add_argument('--min-free', type=float, default=0.5, help='share of its memory a GPU needs free to be used')
     run.set_defaults(handler=_run)
+
+    strata = commands.add_parser('strata', help="write the spec's strata file (doc_id,page,tags) for per-stratum gains")
+    strata.add_argument('spec', type=Path)
+    strata.add_argument('--gold', type=Path, default=Path('data/annotation'), help='annotation workspace')
+    strata.set_defaults(handler=_strata)
 
     log = commands.add_parser('log', help='score, compare and log experiments to MLflow')
     log.add_argument('spec', type=Path)
@@ -127,6 +133,29 @@ def _run(args: argparse.Namespace) -> int:
         list(pool.map(work, gpus))
     logger.info('%d of %d runs finished', len(configs) - len(failed), len(configs))
     return 1 if failed else 0
+
+
+def _strata(args: argparse.Namespace) -> int:
+    from collections import Counter
+
+    from annotation import Workspace, load_gold
+    from evaluation import EVALUATION_DIR
+    from evaluation.score import read_csv, write_csv
+
+    from .strata import strata_rows
+
+    spec = Spec.load(args.spec)
+    if not spec.strata or not spec.references:
+        raise SystemExit(f'{args.spec} needs `strata:` and a pypdf reference')
+    pages = spec.reference_arms()[0].run_dir / EVALUATION_DIR / 'pages.csv'
+    if not pages.is_file():
+        raise SystemExit(f'no {pages}: run `experiments log` once to score the reference')
+    workspace = Workspace(args.gold)
+    rows = strata_rows(workspace.documents(), load_gold(workspace), read_csv(pages))
+    write_csv(rows, spec.strata)
+    counts = Counter(tag for row in rows for tag in str(row['tags']).split())
+    logger.info('wrote %s: %s', spec.strata, ', '.join(f'{tag} {n}' for tag, n in sorted(counts.items())))
+    return 0
 
 
 def _log(args: argparse.Namespace) -> int:

@@ -233,3 +233,40 @@ def test_free_gpus_are_those_with_room_most_free_first(monkeypatch) -> None:
     assert device.free_gpus(min_free=0.2) == [1, 2, 0]
     monkeypatch.setattr(device, 'gpu_memory', dict)  # no nvidia-smi
     assert device.free_gpus() == []
+
+
+def test_strata_tag_documents_and_gold_pages() -> None:
+    from docling_core.types.doc import BoundingBox, DocItemLabel, DoclingDocument, ProvenanceItem, Size, TableData
+
+    from experiments.strata import strata_rows
+
+    def prov(page: int, left: float, top: float, right: float, bottom: float) -> ProvenanceItem:
+        box = BoundingBox(l=left, t=top, r=right, b=bottom).to_bottom_left_origin(100)
+        return ProvenanceItem(page_no=page, bbox=box, charspan=(0, 1))
+
+    gold = DoclingDocument(name='g')
+    for page in (1, 2, 3):
+        gold.add_page(page_no=page, size=Size(width=100, height=100))
+    gold.add_text(DocItemLabel.TEXT, 'left column', prov=prov(1, 5, 10, 45, 60))
+    gold.add_text(DocItemLabel.TEXT, 'right column', prov=prov(1, 55, 20, 95, 70))  # side by side: multi_column
+    gold.add_table(data=TableData(), prov=prov(1, 5, 80, 95, 95))
+    chart = gold.add_picture(prov=prov(2, 5, 5, 95, 60))
+    gold.add_text(
+        DocItemLabel.TEXT, ' '.join(f'{2000 + y}' for y in range(20)), parent=chart, prov=prov(2, 5, 50, 95, 55)
+    )
+    gold.add_text(DocItemLabel.TEXT, 'one column', prov=prov(3, 5, 5, 95, 50))
+    documents = {
+        'h1': {'source': 'bank/a.pdf', 'stratum': {'density': 'dense', 'imagery': 'illustrated'}},
+        'h2': {'source': 'bank/b.pdf', 'stratum': {'density': 'light', 'imagery': 'text'}},
+    }
+    pypdf_pages = [
+        {'doc_id': 'a', 'extracted.garbled_doc_pages': '0.0'},
+        {'doc_id': 'b', 'extracted.garbled_doc_pages': '1.0'},
+    ]
+    rows = strata_rows(documents, {'h1': gold}, pypdf_pages)
+    assert rows == [
+        {'doc_id': 'a', 'page': '', 'tags': 'density_dense imagery_illustrated'},
+        {'doc_id': 'a', 'page': 1, 'tags': 'multi_column tables'},
+        {'doc_id': 'a', 'page': 2, 'tags': 'chart_text'},  # page 3 has no tag, so no row
+        {'doc_id': 'b', 'page': '', 'tags': 'density_light imagery_text pypdf_garbled'},
+    ]

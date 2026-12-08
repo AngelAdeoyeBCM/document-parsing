@@ -66,7 +66,7 @@ references: [configs/pypdf_default.yaml]  # P0: pypdf full page text, in every t
 output: outputs/stage_1_1                 # variant runs: <output>/<id>_<variant>_<settings hash>
 configs: configs/stage_1_1                # generated run configs
 split: screen                             # 80 screening documents; the 20 held out wait for E6
-strata: data/strata.csv                   # doc_id,page,tags: multi_column, table_heavy, garbled, ...
+strata: data/strata.csv                   # `experiments strata`: density, imagery, pypdf_garbled, tables, footnotes, chart_text, multi_column
 noise: E0                                 # B0 against its own re-run: a gain must beat this to count
 
 # Targets: A clean text (all extracted text), B pre-cleaning (labels), C body text (the end result). `why` says
