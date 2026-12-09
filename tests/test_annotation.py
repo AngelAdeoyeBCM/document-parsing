@@ -119,8 +119,13 @@ def test_prepare_needs_a_dataset_and_runs_docling_eval_in_order(tmp_path: Path, 
     with zipfile.ZipFile(workspace.zips / 'project.zip', 'w') as files:  # one export holding both tasks' pages
         files.writestr('annotations.xml', export.format('images', 1, 'text') + '')
         files.writestr('more/annotations.xml', export.format('images', 2, 'table'))
-    assert collect(workspace) == outputs['CVAT']
+    rendered: list[tuple[Path, int]] = []
+    monkeypatch.setattr(
+        cvat_module, 'render_visualizations', lambda parquet, _, workers: rendered.append((parquet, workers)) or 0
+    )
+    assert collect(workspace, workers=3) == outputs['CVAT']
     assert calls[-1][:3] == ['create-gt', '--benchmark', 'CVAT']
+    assert calls[-1][-1] == '--no-do-visualization' and rendered == [(outputs['CVAT'], 3)]  # rendered in parallel
     written = sorted(path.name for path in (workspace.cvat / 'cvat_tasks').glob('*_set_A.xml'))
     assert written == ['task_00_set_A.xml', 'task_01_set_A.xml']  # where docling-eval reads the gold from
     page = ElementTree.parse(workspace.cvat / 'cvat_tasks' / 'task_01_set_A.xml').getroot().find('image')
@@ -467,6 +472,38 @@ def test_reviewed_gold_text_replaces_the_boxs_text_and_only_that_box(tmp_path: P
 
     assert apply_reviewed('h', document, reviewed(Workspace(tmp_path))) == (1, 2)
     assert [item.text for item in document.texts] == ['Figure 1. A', 'Figure 2. B']
+
+
+def test_reviewed_gold_text_follows_a_box_tightened_in_cvat(tmp_path: Path) -> None:
+    from annotation.gold_text import REVIEWED, apply_reviewed, reviewed
+
+    document = DoclingDocument(name='doc')
+    document.add_page(page_no=1, size=Size(width=100, height=100))
+    document.add_text(
+        DocItemLabel.TEXT,
+        'draft',
+        prov=ProvenanceItem(page_no=1, bbox=BoundingBox(l=10, t=89, r=50, b=61), charspan=(0, 1)),
+    )
+    (tmp_path / REVIEWED).write_text(
+        json.dumps({'doc': 'h', 'page': 1, 'box': [10, 90, 50, 60], 'text': 'kept'}) + '\n'
+    )
+
+    assert apply_reviewed('h', document, reviewed(Workspace(tmp_path))) == (1, 1)
+    assert document.texts[0].text == 'kept'
+
+
+def test_transcriptions_follow_a_box_inside_them_but_not_a_split_or_merged_one() -> None:
+    from annotation.gold_text import matches
+
+    texts = {
+        ('h', 1, (10, 10, 200, 50)): 'loose line',
+        ('h', 1, (10, 100, 200, 140)): 'two halves',
+        ('h', 1, (10, 200, 200, 220)): 'first',
+        ('h', 1, (10, 222, 200, 242)): 'second',
+    }
+    tight, halves, merged = ('h', 1, (12, 22, 190, 38)), [('h', 1, (10, 100, 200, 119)), ('h', 1, (10, 121, 200, 140))], ('h', 1, (10, 200, 200, 242))  # fmt: skip
+
+    assert matches(texts, [tight, *halves, merged]) == {tight: 'loose line'}
 
 
 def test_transcriptions_are_merged_into_gold_text_once(tmp_path: Path) -> None:

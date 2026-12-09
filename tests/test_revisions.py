@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from xml.etree import ElementTree
 
 from annotation import revisions
@@ -12,21 +14,31 @@ from annotation.revisions import (
     _attribute,
     _link,
     brand_marks,
+    chart_tables,
     chart_titles,
     column_links,
     duplicate_boxes,
     empty_headers,
     figure_links,
     figure_types,
-    header_paragraphs,
+    flat_levels,
+    furniture_zones,
+    hidden_boxes,
     link_order,
     margin_logos,
+    margin_marks,
     non_figure_pictures,
+    notes_to_footnotes,
+    page_footnotes,
     panel_subcaptions,
+    paragraphs,
     read_lines,
-    section_levels,
+    reading_order_orphans,
+    repeated_labels,
     split_charts,
+    table_pictures,
     tight_pictures,
+    tight_text,
     watermarks,
 )
 
@@ -265,12 +277,15 @@ def test_duplicate_boxes_drop_the_twin_on_no_line() -> None:
     twin = _box(sheet, 'table', (49, 99, 601, 401))
     text = _box(sheet, 'text', (50, 450, 600, 500), 'Body')
     loose = [_box(sheet, 'picture', (50, 600, 600, 900), type='CHART'), _box(sheet, 'table', (50, 600, 600, 900))]
-    _line(sheet, 'reading_order', caption, chart, text)
+    note = _box(sheet, 'footnote', (72, 410, 218, 420), 'Source: BIS')
+    redrawn = _box(sheet, 'footnote', (71, 410, 219, 422), 'Source: BIS')  # drawn again over it
+    _line(sheet, 'reading_order', caption, chart, note, text)
     _line(sheet, 'to_caption', chart, caption)
 
-    assert _twice(duplicate_boxes, sheet) == 1
+    assert _twice(duplicate_boxes, sheet) == 2
+    assert redrawn not in sheet.page.boxes and note in sheet.page.boxes
     assert twin not in sheet.page.boxes and twin.element not in list(sheet.page.image)
-    assert _lines(sheet, 'reading_order') == [[caption, chart, text]]
+    assert _lines(sheet, 'reading_order') == [[caption, chart, note, text]]
     assert all(box in sheet.page.boxes for box in loose)  # neither on a line: which to keep is for a person
 
 
@@ -318,30 +333,213 @@ def test_margin_logos_join_the_reading_order_after_whats_left_of_them() -> None:
     assert _lines(sheet, 'reading_order') == [[mark, badge, body]]
 
 
-def test_header_paragraphs_merges_a_header_block_and_an_authors_contact_lines() -> None:
+def test_paragraphs_merge_blocks_but_not_past_a_marker_and_read_stacked_boxes_down() -> None:
     sheet = _sheet()
-    header = _box(sheet, 'page_header', (50, 20, 300, 35), 'J.P. Morgan')
-    below = _box(sheet, 'page_header', (50, 37, 300, 52), 'Global Research')
-    body = _box(sheet, 'text', (50, 100, 750, 800), 'Body')
-    author = _box(sheet, 'text', (500, 900, 700, 915), 'Jane Doe', 'FURNITURE')
-    email = _box(sheet, 'text', (500, 917, 700, 930), 'jane.doe@bank.com', 'FURNITURE')
-    phone = _box(sheet, 'text', (500, 932, 720, 945), '+44 20 1234 5678', 'FURNITURE')
-    other = _box(sheet, 'text', (500, 950, 700, 965), 'John Roe', 'FURNITURE')  # the next author
-    _line(sheet, 'reading_order', header, below, body, author, email, phone, other)
+    logo = _box(sheet, 'page_header', (50, 20, 200, 35), 'J.P. Morgan')
+    title = _box(sheet, 'page_header', (450, 20, 611, 35), 'Global Markets Strategy')
+    date = _box(sheet, 'page_header', (450, 37, 555, 52), '01 October 2026')
+    left = _box(sheet, 'text', (50, 100, 380, 300), 'Body')
+    right = _box(sheet, 'text', (420, 100, 750, 500), 'Body')
+    below = _box(sheet, 'text', (50, 320, 380, 500), 'Body')  # the left column's next paragraph
+    note = _box(sheet, 'footnote', (50, 820, 700, 835), 'Source: Bloomberg, J.P. Morgan')
+    rest = _box(sheet, 'footnote', (50, 837, 200, 852), 'estimates')
+    other = _box(sheet, 'footnote', (50, 854, 200, 869), 'Note: annual')  # a new note
+    author = _box(sheet, 'text', (500, 900, 700, 915), 'Jane Doe')
+    email = _box(sheet, 'text', (500, 917, 700, 930), 'jane.doe@bank.com')
+    phone = _box(sheet, 'text', (500, 932, 720, 945), '+44 20 1234 5678')
+    _line(sheet, 'reading_order', logo, title, left, right, below, date, note, rest, other, author, email, phone)
 
-    assert _twice(header_paragraphs, sheet) == 3
-    assert sheet.page.boxes == [header, body, author, other]
-    assert (header.rect, header.text) == ((50, 20, 300, 52), 'J.P. Morgan Global Research')
+    assert _twice(paragraphs, sheet) == 5
+    assert sheet.page.boxes == [logo, title, left, right, below, note, other, author]
+    assert (title.rect, title.text) == ((450, 20, 611, 52), 'Global Markets Strategy 01 October 2026')
     assert (author.rect, author.text) == ((500, 900, 720, 945), 'Jane Doe jane.doe@bank.com +44 20 1234 5678')
-    assert _lines(sheet, 'reading_order') == [[header, body, author, other]]
+    assert note.text == 'Source: Bloomberg, J.P. Morgan estimates'
+    assert _lines(sheet, 'reading_order') == [[logo, title, left, below, right, note, other, author]]
 
 
-def test_section_levels_rank_the_documents_header_styles(monkeypatch) -> None:
-    styles = {'A': (20.0, False), 'B': (12.0, True), 'C': (12.0, False), 'D': (20.0, False)}
-    monkeypatch.setattr(revisions, '_style', lambda text, box: styles[box.text])
-    document = [_sheet(page=page) for page in (1, 2)]
-    headers = [_box(document[0], 'section_header', (50, y, 750, y + 20), name) for y, name in ((100, 'A'), (200, 'B'))]
-    headers += [_box(document[1], 'section_header', (50, y, 750, y + 20), name) for y, name in ((100, 'C'), (200, 'D'))]
+def test_flat_levels_put_every_section_header_at_level_1() -> None:
+    sheet = _sheet()
+    headers = [_box(sheet, 'section_header', (50, y, 750, y + 20), 'Rates') for y in (100, 200)]
+    ElementTree.SubElement(headers[0].element, 'attribute', name='level').text = '3'
 
-    assert sum(_twice(section_levels, sheet, document) for sheet in document) == 4
-    assert [_attribute(box, 'level') for box in headers] == ['1', '2', '3', '1']
+    assert _twice(flat_levels, sheet) == 2
+    assert [_attribute(box, 'level') for box in headers] == ['1', '1']
+
+
+def test_hidden_boxes_delete_invisible_text_over_blank_paper_only(tmp_path: Path, monkeypatch) -> None:
+    sheet = _sheet(_image(tmp_path, (400, 500, 700, 520), (50, 300, 300, 320)))
+    sizes = {'hidden': [0.1, 0.1], 'white': [9.0], 'over ink': [0.1], 'visible': [9.0, 0.1], 'Prepared for J': [9.0]}
+    monkeypatch.setattr(revisions, '_sizes', lambda text, box: sizes[box.text])
+    hidden = _box(sheet, 'text', (50, 100, 300, 120), 'hidden')
+    white = _box(sheet, 'footnote', (400, 811, 447, 822), 'white')  # a date set in white under a table
+    kept = [_box(sheet, 'text', (400, 500, 700, 520), 'over ink'), _box(sheet, 'text', (50, 300, 300, 320), 'visible')]
+    mark = _box(sheet, 'page_footer', (10, 200, 30, 800), 'Prepared for J')  # a watermark in a grey too light
+    _line(sheet, 'reading_order', hidden, white, *kept)
+
+    assert _twice(hidden_boxes, sheet) == 2
+    assert sheet.page.boxes == [*kept, mark] and _lines(sheet, 'reading_order') == [kept]
+
+
+def test_table_pictures_delete_pictures_inside_tables() -> None:
+    sheet = _sheet()
+    table = _box(sheet, 'table', (50, 100, 750, 500))
+    _box(sheet, 'picture', (60, 110, 100, 140), type='OTHER')
+    chart = _box(sheet, 'picture', (50, 600, 750, 900), type='CHART')
+
+    assert _twice(table_pictures, sheet) == 1
+    assert sheet.page.boxes == [table, chart]
+
+
+def test_watermarks_read_a_vertical_one_backwards() -> None:
+    sheet = _sheet()
+    mark = _box(sheet, 'text', (10, 200, 30, 800), 'moc.knab@enaj fo esu evisulcxe eht roF')
+
+    assert _twice(watermarks, sheet) == 1
+    assert (mark.label, mark.layer) == ('page_footer', 'FURNITURE')
+
+
+def test_furniture_zones_label_by_where_a_box_sits_against_the_main_content() -> None:
+    document = [_sheet(page=page) for page in (1, 2, 3)]
+    for sheet in document[1:]:
+        _box(sheet, 'page_header', (50, 20, 400, 40), 'Global Markets Strategy')
+        _box(sheet, 'text', (50, 200, 750, 600), 'Body')
+    sheet = document[0]
+    running = _box(sheet, 'text', (50, 20, 400, 40), 'Global Markets Strategy')  # body text, but a running header
+    author = _box(sheet, 'text', (450, 20, 750, 60), 'Jane Doe jane@bank.com', layer='FURNITURE')  # above the content
+    logo = _box(sheet, 'picture', (50, 950, 150, 980), type='OTHER')  # under the content
+    title = _box(sheet, 'section_header', (50, 100, 600, 130), 'G10 FX fair value')
+    side = _box(sheet, 'text', (600, 200, 750, 260), 'Click here to subscribe', layer='FURNITURE')  # beside the body
+    _box(sheet, 'text', (50, 200, 550, 900), 'Body')
+    number = _box(sheet, 'text', (380, 960, 420, 975), '1')
+    date = _box(sheet, 'text', (450, 70, 560, 85), '15 May 2026')  # under the author, above the content
+    mark = _box(sheet, 'page_footer', (10, 200, 30, 800), 'For the exclusive use of jane@bank.com', layer='FURNITURE')
+
+    assert _twice(furniture_zones, sheet, document) == 6
+    assert [(box.label, box.layer) for box in (running, author, side, number, title, mark, date)] == [
+        ('page_header', 'FURNITURE'),
+        ('page_header', 'FURNITURE'),
+        ('text', 'BODY'),
+        ('page_footer', 'FURNITURE'),
+        ('section_header', 'BODY'),
+        ('page_footer', 'FURNITURE'),
+        ('page_header', 'FURNITURE'),
+    ]
+    assert (logo.layer, _attribute(logo, 'type')) == ('FURNITURE', 'OTHER')
+
+
+def test_repeated_labels_give_a_running_text_the_label_most_pages_have() -> None:
+    document = [_sheet(page=page) for page in (1, 2, 3, 4)]
+    text = 'US Fixed Income Weekly 12 May'
+    boxes = [_box(sheet, 'page_header', (50, 20, 400, 40), text, layer='FURNITURE') for sheet in document[:3]]
+    odd = _box(document[3], 'text', (50, 22, 400, 42), 'US Fixed Income Weekly 19 May')
+
+    assert sum(_twice(repeated_labels, sheet, document) for sheet in document) == 1
+    assert {(box.label, box.layer) for box in [*boxes, odd]} == {('page_header', 'FURNITURE')}
+
+
+def test_chart_titles_fold_a_subtitle_set_well_clear_over_blank_paper(tmp_path: Path) -> None:
+    sheet = _sheet(_image(tmp_path, (50, 300, 650, 500)))
+    _box(sheet, 'caption', (50, 100, 600, 120), 'Exhibit 1: Output')
+    subtitle = _box(sheet, 'caption', (50, 130, 600, 145), 'Electricity, % yoy')  # 15% of the page above the plot
+    chart = _box(sheet, 'picture', (50, 280, 650, 500), type='CHART')
+
+    assert _twice(chart_titles, sheet) == 1
+    assert subtitle not in sheet.page.boxes and chart.rect == (50, 130, 650, 500)
+
+
+def test_margin_marks_box_each_unboxed_mark_on_its_own(tmp_path: Path) -> None:
+    logo, tagline, footer = (50, 20, 150, 60), (600, 30, 750, 50), (50, 950, 300, 965)
+    sheet = _sheet(_image(tmp_path, logo, tagline, footer, (50, 120, 750, 800), (0, 990, 800, 993)))
+    sheet = replace(sheet, text=SimpleNamespace(text_in=lambda rect: 'Global Research' if rect[1] > 900 else ''))
+    _box(sheet, 'text', (50, 100, 750, 800), 'Body')
+
+    assert _twice(margin_marks, sheet) == 3
+    added = [(box.label, box.layer, _attribute(box, 'type')) for box in sheet.page.boxes[1:]]
+    assert added == [('picture', 'FURNITURE', 'LOGO')] * 2 + [('page_footer', 'FURNITURE', None)]
+    assert [box.rect for box in sheet.page.boxes[1:]] == [(48, 18, 153, 63), (598, 28, 753, 53), (48, 948, 303, 968)]
+
+
+def test_notes_to_footnotes_finds_sources_and_a_charts_notes() -> None:
+    sheet = _sheet()
+    _box(sheet, 'picture', (50, 100, 750, 400), type='CHART')
+    note = _box(sheet, 'text', (50, 405, 750, 420), 'Note: data as of 12 May')
+    source = _box(sheet, 'list_item', (50, 425, 750, 440), '• Source: Bloomberg')
+    body = _box(sheet, 'text', (50, 600, 750, 700), 'Note: rates rose')  # far from any chart
+
+    assert _twice(notes_to_footnotes, sheet) == 2
+    assert [box.label for box in (note, source, body)] == ['footnote', 'footnote', 'text']
+
+
+def test_tight_text_fits_a_box_to_its_visible_characters(monkeypatch) -> None:
+    sheet = _sheet()
+    sheet = replace(sheet, text=SimpleNamespace(sx=1.0))
+    monkeypatch.setattr(revisions, '_visible', lambda text: [(50, 100, 60, 112), (62, 100, 300, 112)])
+    loose = _box(sheet, 'text', (40, 90, 400, 140), 'Body')
+    snug = _box(sheet, 'caption', (48, 98, 302, 114), 'Body')
+    chart = _box(sheet, 'picture', (40, 90, 400, 140), type='CHART')
+
+    assert _twice(tight_text, sheet) == 1
+    assert (loose.rect, snug.rect, chart.rect) == ((49, 99, 301, 113), (48, 98, 302, 114), (40, 90, 400, 140))
+
+
+def test_page_footnotes_link_a_chart_packs_one_note_to_every_chart() -> None:
+    sheet = _sheet()
+    charts = [_box(sheet, 'picture', (x, 100, x + 340, 400), type='CHART') for x in (50, 410)]
+    own = _box(sheet, 'footnote', (410, 405, 750, 420), 'Note: annual')
+    table = _box(sheet, 'table', (50, 450, 750, 800))
+    note = _box(sheet, 'footnote', (50, 900, 750, 920), 'Source: Barclays Research')
+    _line(sheet, 'to_footnote', charts[1], own)
+
+    assert _twice(page_footnotes, sheet) == 2
+    assert [_link(boxes) for boxes in _lines(sheet, 'to_footnote')] == [
+        (charts[1], own),
+        (charts[0], note),
+        (table, note),
+    ]
+
+
+def test_page_footnotes_leave_a_page_with_text_alone() -> None:
+    sheet = _sheet()
+    _box(sheet, 'text', (50, 50, 750, 90), 'Body')
+    _box(sheet, 'picture', (50, 100, 750, 400), type='CHART')
+    _box(sheet, 'footnote', (50, 900, 750, 920), '1 As of May')
+
+    assert _twice(page_footnotes, sheet) == 0
+
+
+def test_reading_order_orphans_go_after_the_box_above_in_their_column() -> None:
+    sheet = _sheet()
+    header = _box(sheet, 'page_header', (50, 20, 750, 40), 'Global Research')
+    left = [_box(sheet, 'text', (50, y, 380, y + 100), 'Body') for y in (100, 400)]
+    right = _box(sheet, 'text', (420, 100, 750, 500), 'Body')
+    chart = _box(sheet, 'picture', (50, 220, 380, 380), type='CHART')  # hand-added between the left paragraphs
+    _box(sheet, 'page_footer', (10, 200, 30, 800), 'For the exclusive use of jane@bank.com', layer='FURNITURE')
+    _line(sheet, 'reading_order', header, *left, right)
+
+    assert _twice(reading_order_orphans, sheet) == 1
+    assert _lines(sheet, 'reading_order') == [[header, left[0], chart, left[1], right]]
+
+
+def test_chart_tables_cut_a_picture_back_off_the_table_under_its_charts() -> None:
+    sheet = _sheet()
+    picture = _box(sheet, 'picture', (50, 100, 750, 600), type='CHART')  # three charts and the table under them
+    table = _box(sheet, 'table', (50, 300, 750, 580))
+    _line(sheet, 'reading_order', picture, table)
+
+    assert _twice(chart_tables, sheet) == 1
+    assert (picture.rect, table.rect) == ((50, 100, 750, 298), (50, 300, 750, 580))
+    assert _lines(sheet, 'reading_order') == [[picture, table]]
+
+
+def test_split_charts_cuts_a_grid_of_charts_but_not_a_chart_from_its_title(tmp_path: Path) -> None:
+    grid = [(100, 100, 250, 250), (300, 100, 450, 250), (100, 300, 250, 450), (300, 300, 450, 450)]
+    titled = [(100, 600, 300, 610), (100, 640, 300, 800)]  # a title well above its chart
+    sheet = _sheet(_image(tmp_path, *grid, *titled))
+    four = _box(sheet, 'picture', (90, 90, 460, 460), type='CHART')
+    one = _box(sheet, 'picture', (90, 590, 310, 810), type='CHART')
+
+    assert _twice(split_charts, sheet) == 1
+    assert [box.rect for box in sheet.page.boxes if box is not one] == [
+        (x0, y0, x1 + 1, y1 + 1) for x0, y0, x1, y1 in grid
+    ]
+    assert four not in sheet.page.boxes and one in sheet.page.boxes

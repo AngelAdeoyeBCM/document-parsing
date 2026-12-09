@@ -2,7 +2,6 @@
 name: cvat-revisions
 description: Turn annotation errors found in the gold visualizer or CVAT into systematic revisions and push them back to app.cvat.ai with `annotation push`. Use when the user reports wrong labels, boxes, captions, footnotes, links or reading order across documents or tasks, asks to fix annotations in CVAT in bulk, or mentions push, revisions, backups or REVISIONS.
 ---
-
 # Systematic revisions of the CVAT annotations
 
 The gold for the Stage 1.1 experiments is annotated in CVAT (app.cvat.ai). When the user finds the same mistake on
@@ -16,8 +15,8 @@ annotation workflow and [revisions.py](../../../src/annotation/revisions.py) for
    - which documents (visualization names, hashes or hash prefixes), which CVAT tasks, or "all";
    - the page, if it matters;
    - what is wrong and what is right, ideally with one page that shows it.
-   If one page alone is wrong, a revision is the wrong tool: give them the CVAT link instead
-   (`annotation where <hash> --page N`) to fix it by hand.
+     If one page alone is wrong, a revision is the wrong tool: give them the CVAT link instead
+     (`annotation where <hash> --page N`) to fix it by hand.
 2. **Write the revision** in `src/annotation/revisions.py` and register it in `REVISIONS` (see below). Add a test
    in `tests/test_revisions.py` that builds a page and checks it is revised once and only once. Run
    `uv run pytest tests/test_revisions.py tests/test_annotation.py -q` and `uv run ruff check src tests`.
@@ -25,6 +24,7 @@ annotation workflow and [revisions.py](../../../src/annotation/revisions.py) for
    ```bash
    uv run --with cvat-sdk==2.84.0 python -m annotation push --revise <name> [<name> ...] [--documents ...] [--tasks ...]
    ```
+
    Revisions run in the order given; `--revise all` runs every one in `REVISIONS` order.
    Read `data/annotation/cvat/push_changes.txt`: one line per page, with its CVAT link and its changes. Report the
    totals to the user and a few links to spot-check. Pages changed that the user did not expect mean the rule is too
@@ -116,14 +116,21 @@ The conventions the user has settled; a revision must not break them.
 - **One box per chart.** Several charts side by side, each with its own title and axes, are one `picture` box
   each, not one box over all of them. Small multiples that share an axis stay one box: for example, a row of
   panels where only the leftmost carries the category labels for all of them.
-- **Tight chart boxes.** A chart's box fits its ink: its title, axes, axis labels and legend, and nothing else.
+- **Tight boxes.** A chart's or table's box fits its ink: its title, axes, axis labels and legend, and nothing
+  else. A text box fits its visible characters, padded by 1pt.
 - **Only charts and infographics are body pictures.** Every other picture (a logo, a photo, a decoration) is on
   the `FURNITURE` layer, typed `LOGO` or `OTHER`. A picture in a figure (linked, or under a figure caption) is a
   `CHART`.
-- **Brand marks.** A bank's mark repeated in the page margins is a `picture` of type `LOGO` on the `FURNITURE`
-  layer, on every page, even when it has a text layer. So is a header or footer with no text (Morgan Stanley's
-  logo reads as "M"). Margin logos are on the reading order, after whatever is left of them on their line: the
-  Morgan Stanley logo, then the "Idea" badge.
+- **No pictures inside tables.** The table box owns its content, icons included. A "table" that is mostly icons
+  or images is a `picture` of type `INFOGRAPHIC`.
+- **Brand marks and logos.** A bank's mark repeated in the page margins is a `picture` of type `LOGO` on the
+  `FURNITURE` layer, on every page, even when it has a text layer. So is a header or footer with no text (Morgan
+  Stanley's logo reads as "M"). **One box per image, never merged**: graphics set apart by blank paper are
+  separate logos, even side by side (BNP PARIBAS and "The bank for a changing world" are two). A margin line with
+  a clean text layer stays a `page_header`/`page_footer`. Margin logos are on the reading order, after whatever
+  is left of them on their line: the Morgan Stanley logo, then the "Idea" badge.
+- **Hidden text.** A box whose only text is invisible (set under 1pt) over blank paper is deleted. Hidden text
+  inside a visible box stays; the gold drops it.
 - **Captions.** "Figure 3: …"-style lines are `caption`s. A table's subtitle, between the "Figure N" line and the
   table, is a second caption of the same table. **Every chart and table in a figure is linked** with `to_caption` to the
   figure's caption, and with `to_footnote` to its footnotes. Links matter even though docling-eval keeps the
@@ -136,19 +143,45 @@ The conventions the user has settled; a revision must not break them.
   chart's own title (above). A title spanning **several** panels, such as a banner over a row of charts, is a
   **subcaption**: a `caption` linked from the panels under it only. Every panel is still linked to the figure's
   caption and its footnotes. Labels and units at the panels' axes ("Oil", "Percent") are inside the chart boxes.
-- **Footnotes.** Lines starting "Source:", "Note:", "*" or "©" under a chart or table are `footnote`s. Draw one box
-  per paragraph: the "Source:" line on its own, and a multi-line note as one box.
-- **One box per block.** A page header's stacked lines are one `page_header` box. An author's name with its
-  contact lines (e-mail, phone) is one `FURNITURE` text box, one box per author.
-- **Furniture.** Page headers and footers, logos in the margins, and author and contact blocks are on the
-  `FURNITURE` layer.
+- **Footnotes.** All `footnote`/`BODY`: "Source:" lines (with a bullet too), "Note:", "*" or "©" lines and short
+  lines directly under a chart or table, and numbered notes at the page bottom. Repeated legal boilerplate at the
+  page bottom is a `page_footer`.
+- **Chart packs.** A single footnote at the bottom of a page of figures, with nothing but figures above it, serves
+  every chart and table on the page without a footnote of its own (Barclays).
+- **One box per paragraph, for every label.** A header or footer block's stacked lines are one box, separate
+  fields included (a title over its date). An author's name with its contact lines (e-mail, phone) is one box,
+  one per author. A footnote paragraph is one box; a new one starts at a marker ("Source:", "Note:", "*", a number,
+  a bullet). Each list item is its own box. The layout model sees blocks; the fields inside one are told apart
+  after layout, from its text (`CONTACT` finds e-mails and phones). No line breaks survive inside a box
+  (docling-eval and Docling join a box's lines with spaces).
+- **Blocks read down, then across.** A header or author block's stacked boxes are consecutive in the reading
+  order: down the block before the column beside it.
+- **Furniture is the label.** Docling sets the layer from the label: only `page_header`/`page_footer` (and logo
+  or decoration pictures) are `FURNITURE`; there is no `text`/`FURNITURE`. The header zone is the band above the
+  page's main content, the footer zone the band below it, set by the layout, not by halves of the page. Anything
+  in them is a `page_header`/`page_footer` (a picture there a `LOGO`). An author or promo block level with the main
+  content (a page-1 sidebar) is `text`/`BODY`. A text repeated on many pages at one height has one label.
 - **Watermarks** ("This document is being provided…", "(Provided) for the exclusive use of…", "Prepared for…",
-  "Downloaded by…") are `page_footer`s on the `FURNITURE` layer, **off the reading order**.
-- **Section headers** have a `level`, from their font size and weight across the document: the largest style is
-  level 1.
-- **Reading order.** Page header, then the body column by column, then author blocks, then page footer. A figure
-  reads as caption, the chart (its titles inside it) or the table's subtitle and table, then its footnotes. A figure of several rows reads as its
-  caption, then each row's subcaption and its panels left to right, then the footnotes.
+  "Downloaded by…", "Distributed by…", "Property of…") are `page_footer`s on the `FURNITURE` layer wherever they
+  sit, **off the reading order**.
+- **Section headers** are all level 1: a layout model does not see levels.
+- **Reading order.** Page header, then the body column by column, then page footer. Every box is on it except
+  watermarks, `BACKGROUND` boxes and boxes inside a chart or table; a box added by hand goes after the box above
+  it in its column (`reading-order-orphans`). A figure reads as caption, the chart (its titles inside it) or the
+  table's subtitle and table, then its footnotes. A figure of several rows reads as its caption, then each row's
+  subcaption and its panels left to right, then the footnotes.
+
+### Per-template notes
+
+`annotation audit` reports these per template (bank + series) from the last pull, into `cvat/audit.txt`.
+
+- **JPM**: author blocks sit in the header zone on later pages; subtitles are set well clear of the plot
+  (`chart-titles` folds them over blank paper); most hidden text is JPM's.
+- **GS, Citi**: a vertical watermark down the side margin.
+- **DB**: the watermark is at the top of the page.
+- **BC**: chart packs with one source line per page (`page-footnotes`); "• Source:" lines are footnotes.
+- **BNPP**: logo and tagline are two images; Trade Idea banners are one image with text over it, never split.
+- **MS**: the logo and the "Global Idea" badge are separate logos.
 
 ## Running commands on the GPU box
 

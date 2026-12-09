@@ -428,15 +428,18 @@ task_01  holdout+screen   20 pages from 4 documents
      50% overlap.
    - **Titles** can be labelled `title`. Docling itself never outputs `title` (it relabels titles as section
      headers), so layout F1 counts both as `section_header`.
-   - **Layers.** `BODY` is the document's own content. `FURNITURE` is text that is on the page but is not content:
-     page headers and footers, logos, author blocks, promotional lines (`Subscribe to…`, `Download our app`, even
-     in the middle of the page) and side watermarks (`Prepared for X`). Label these `text`, or `page_header` /
-     `page_footer` when they sit in that margin. `BACKGROUND` is only for pure decoration with no PDF text: cover
-     photos, banners, ornamental shapes.
-   - **Text drawn as graphics.** A tagline beside a logo, which cannot be selected in a PDF viewer, is part of the
-     logo: box it with the logo picture, not as text. Inside a text box, such as a caption whose "Figure 3" label is
-     drawn as a graphic, it stays in the gold text. With OCR off no run can extract it, so it lowers every run alike
-     and leaves the comparisons with B0 unchanged; Stage 1.2 (OCR) will score it.
+   - **Layers follow the label.** Docling sets the layer from the label, so only `page_header` / `page_footer`
+     boxes and logo or decoration pictures are `FURNITURE`; never label a box `text` on `FURNITURE`. Anything in
+     the band above the page's main content is a `page_header`, anything below it a `page_footer` (author blocks
+     and promo lines there included); an author or promo block level with the main content is `text` on `BODY`.
+     Watermarks (`Prepared for X`, `Distributed by…`) are `page_footer`s wherever they sit. `BACKGROUND` is only
+     for pure decoration with no PDF text: cover photos, banners, ornamental shapes. The full conventions are in
+     `.claude/skills/cvat-revisions/SKILL.md`.
+   - **Text drawn as graphics.** A logo or tagline with no selectable text is a `picture` of type `LOGO` on
+     `FURNITURE`, one box per separate image: never merge a logo and a tagline set apart from it (BNP's are two).
+     Inside a text box, such as a caption whose "Figure 3" label is drawn as a graphic, it stays in the gold text.
+     With OCR off no run can extract it, so it lowers every run alike and leaves the comparisons with B0 unchanged;
+     Stage 1.2 (OCR) will score it.
    - **Draw each box around the whole block.** The gold text is transcribed from what the box covers (below), so a
      box that cuts off a line also cuts that line out of the gold.
 4. **Mark each job completed once you have checked it** (the job's state, in its menu or in the task's job list).

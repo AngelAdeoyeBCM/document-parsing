@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,7 @@ from .workspace import Workspace
 REVIEWED = 'gold_text.jsonl'  # one box per line: doc, page, box, text; a later line wins
 REVIEW = 'gold_review'  # the boxes to transcribe: todo.jsonl and a crop of each box
 SCALE = 3  # crops at 216 dpi
+SAME = 0.9  # a transcribed box overlapping a gold box this much (intersection over union) is that box
 
 Key = tuple[str, int, tuple[float, ...]]
 
@@ -58,15 +60,60 @@ def reviewed(workspace: Workspace) -> dict[Key, str]:
     return {(entry['doc'], entry['page'], tuple(entry['box'])): entry['text'] for entry in entries}
 
 
+def matches(texts: dict[Key, str], wanted: list[Key]) -> dict[Key, str]:
+    """The transcriptions of the wanted boxes (of one document). Failing its exact key, a box takes the one
+    transcription on its page whose box overlaps it by SAME or holds SAME of it: a box nudged or tightened in CVAT
+    keeps its text. A transcription two boxes would take (a box split in two) goes to neither, nor does a merged box
+    get one: they come up again."""
+    found = {k: texts[k] for k in wanted if k in texts}
+    near: dict[Key, Key] = {}
+    for k in wanted:
+        candidates = [
+            other
+            for other in texts
+            if other[:2] == k[:2] and (_iou(other[2], k[2]) >= SAME or _held(k[2], other[2]) >= SAME)
+        ]
+        if k not in found and len(candidates) == 1:
+            near[k] = candidates[0]
+    taken = Counter([*near.values(), *(k for k in found)])
+    found |= {k: texts[other] for k, other in near.items() if taken[other] == 1}
+    return found
+
+
+def _sides(box: tuple[float, ...]) -> tuple[float, float, float, float]:
+    """x0, x1, y0, y1, whichever corner the box's coordinates start at."""
+    (x0, x1), (y0, y1) = sorted(box[::2]), sorted(box[1::2])
+    return x0, x1, y0, y1
+
+
+def _shared(a: tuple[float, ...], b: tuple[float, ...]) -> float:
+    (ax0, ax1, ay0, ay1), (bx0, bx1, by0, by1) = _sides(a), _sides(b)
+    return max(0.0, min(ax1, bx1) - max(ax0, bx0)) * max(0.0, min(ay1, by1) - max(ay0, by0))
+
+
+def _area(box: tuple[float, ...]) -> float:
+    x0, x1, y0, y1 = _sides(box)
+    return (x1 - x0) * (y1 - y0)
+
+
+def _iou(a: tuple[float, ...], b: tuple[float, ...]) -> float:
+    union = _area(a) + _area(b) - _shared(a, b)
+    return _shared(a, b) / union if union > 0 else 0.0
+
+
+def _held(box: tuple[float, ...], other: tuple[float, ...]) -> float:
+    """The share of ``box`` inside ``other``."""
+    return _shared(box, other) / _area(box) if _area(box) > 0 else 0.0
+
+
 def apply_reviewed(hash_id: str, document: DoclingDocument, texts: dict[Key, str]) -> tuple[int, int]:
     """Give each transcribed box its text. Returns how many boxes were transcribed, and how many have text."""
-    applied = boxes = 0
-    for item in _text_items(document):
-        boxes += 1
-        if (text := texts.get(key(hash_id, item))) is not None:
-            item.text = text
-            applied += 1
-    return applied, boxes
+    texts = {k: text for k, text in texts.items() if k[0] == hash_id}
+    items = {key(hash_id, item): item for item in _text_items(document)}
+    found = matches(texts, list(items))
+    for k, text in found.items():
+        items[k].text = text
+    return len(found), len(items)
 
 
 def merge_transcriptions(workspace: Workspace) -> int:
@@ -106,12 +153,14 @@ def write_review(workspace: Workspace, gold: dict[str, Gold]) -> tuple[int, int,
     boxes, todo = 0, []
     for hash_id, document in sorted(gold.items()):
         source = pdfium.PdfDocument(workspace.pdfs / f'{hash_id}.pdf')
+        own = {k: text for k, text in texts.items() if k[0] == hash_id}
+        done = matches(own, [key(hash_id, item) for item in _text_items(document)])
         try:
             pages: dict[int, Any] = {}  # rendered pages (PIL images)
             for item in _text_items(document):
                 boxes += 1
                 k = key(hash_id, item)
-                if k in texts:
+                if k in done:
                     continue
                 page_no, size = k[1], document.pages[k[1]].size
                 if page_no not in pages:

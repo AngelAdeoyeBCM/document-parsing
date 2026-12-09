@@ -43,8 +43,10 @@ from .cvat import frames
 
 logger = logging.getLogger(__name__)
 
-KIND = r'(?i:(figure|fig\.|exhibit|chart|table|graph))'
-AFTER_NUMBER = r'[A-Za-z]?(?:\s*[:.|\-–—]\s*\S|\s+[A-Z(])'  # 'Figure 3: Title', 'Figure 3 Title'; not 'Figure 3 shows'
+KIND = r'(?i:(figures?|figs?\.?|exhibits?|charts?|tables?|graphs?))'  # 'Figure', 'Fig 13', 'Figs. 7-12'
+AFTER_NUMBER = (  # 'Figure 3: Title', 'Figure 3 Title', 'FIGURE 5.' alone (its title in the next box); not 'Figure 3 shows'
+    r'[A-Za-z]?(?:\s*[:.|\-–—]\s*\S|\s+[A-Z(]|\s*[:.]?\s*$)'
+)
 CAPTION = re.compile(rf'{KIND}\s*(\d+){AFTER_NUMBER}')
 SOURCE = re.compile(r'(?i)\bsources?\s*:')
 NOTE = re.compile(r'(?i)(notes?\s*:|\*|©|\(c\)|copyright)')
@@ -736,7 +738,7 @@ def _source(image_name: str) -> tuple[str, int]:
 
 
 def _kind(word: str) -> str:
-    word = word.lower().rstrip('.')
+    word = word.lower().rstrip('.').removesuffix('s')
     return 'figure' if word == 'fig' else word
 
 

@@ -111,6 +111,15 @@ def _arguments() -> argparse.ArgumentParser:
     pushing.add_argument('--apply', action='store_true', help="replace the changed tasks' annotations in CVAT")
     pushing.set_defaults(handler=_push)
 
+    auditing = commands.add_parser(
+        'audit', help="the last pull's consistency per template, and the pages to fix by hand, into cvat/audit.txt"
+    )
+    auditing.add_argument('dataset', type=Path, nargs='?', default=DEFAULT_WORKSPACE)
+    auditing.add_argument(
+        '--revise', nargs='*', default=(), choices=['all', *REVISIONS], help='revise the pull in memory first, as push'
+    )
+    auditing.set_defaults(handler=_audit)
+
     cleaning = commands.add_parser('clean-backups', help="delete push's backups once its revisions are final")
     cleaning.add_argument('dataset', type=Path, nargs='?', default=DEFAULT_WORKSPACE)
     cleaning.add_argument('--keep-latest', action='store_true', help="keep each task's most recent backup")
@@ -127,6 +136,9 @@ def _arguments() -> argparse.ArgumentParser:
 
     collecting = commands.add_parser('collect', help='turn the CVAT exports into the ground-truth parquet')
     collecting.add_argument('dataset', type=Path, nargs='?', default=DEFAULT_WORKSPACE)
+    collecting.add_argument(
+        '--workers', type=int, default=16, help='processes rendering the gold visualizations (default: 16)'
+    )
     collecting.set_defaults(handler=_collect)
 
     texting = commands.add_parser(
@@ -235,6 +247,23 @@ def _push(args: argparse.Namespace) -> int:
     return 0
 
 
+def _audit(args: argparse.Namespace) -> int:
+    from .audit import audit, load, report
+    from .revisions import REVISIONS
+
+    workspace = Workspace(args.dataset)
+    revisions = list(REVISIONS.values()) if 'all' in args.revise else [REVISIONS[name] for name in args.revise]
+    sheets, changes = load(workspace, revisions)
+    for what, count in sorted(changes.items()):
+        logger.info('%6d  %s', count, what)
+    rows, todo = audit(workspace, sheets)
+    text = report(rows, todo)
+    (workspace.cvat / 'audit.txt').write_text(text, encoding='utf-8')
+    print(text.split('\n\n')[0])
+    logger.info('%d pages to fix by hand: %s', len(todo), workspace.cvat / 'audit.txt')
+    return 0
+
+
 def _clean_backups(args: argparse.Namespace) -> int:
     from .revisions import clean_backups
 
@@ -259,7 +288,7 @@ def _where(args: argparse.Namespace) -> int:
 
 
 def _collect(args: argparse.Namespace) -> int:
-    logger.info('ground truth written to %s', collect(Workspace(args.dataset)))
+    logger.info('ground truth written to %s', collect(Workspace(args.dataset), args.workers))
     return 0
 
 

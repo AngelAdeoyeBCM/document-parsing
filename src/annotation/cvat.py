@@ -11,6 +11,8 @@ import sys
 import tempfile
 import zipfile
 from collections.abc import Collection, Iterator
+from concurrent.futures import ProcessPoolExecutor
+from itertools import repeat
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
@@ -71,18 +73,63 @@ def fix_label_set(cvat: Path) -> None:
     description.write_text(json.dumps(labels, indent=2), encoding='utf-8')
 
 
-def collect(workspace: Workspace) -> Path:
-    """Turn the CVAT exports in ``cvat/cvat_annotations/zips`` into the ground-truth parquet; returns its folder."""
+def collect(workspace: Workspace, workers: int = 16) -> Path:
+    """Turn the CVAT exports in ``cvat/cvat_annotations/zips`` into the ground-truth parquet; returns its folder.
+
+    docling-eval renders the gold visualizations one document at a time, which took most of the run, so they are
+    rendered here instead, ``workers`` documents at a time.
+    """
     if not any(workspace.zips.glob('*.zip')):
         raise FileNotFoundError(f'no CVAT export in {workspace.zips}; export the annotations as a zip and put it there')
     tasks = place_exports(workspace.cvat, workspace.zips)
     logger.info('exported annotations of %d tasks: %s', len(tasks), ', '.join(tasks))
     _docling_eval(
-        'create-gt', '--benchmark', 'CVAT', '--dataset-source', workspace.cvat, '--output-dir', workspace.gold
-    )
-    paginate(workspace.gold / 'gt_dataset' / 'visualizations')
+        'create-gt', '--benchmark', 'CVAT', '--dataset-source', workspace.cvat, '--output-dir', workspace.gold,
+        '--no-do-visualization',
+    )  # fmt: skip
+    parquet = _expect_parquet(workspace.gold / 'gt_dataset' / 'test')
+    visualizations = workspace.gold / 'gt_dataset' / 'visualizations'
+    logger.info('rendered %d gold visualizations', render_visualizations(parquet, visualizations, workers))
+    paginate(visualizations)
     logger.info('hidden text taken out of %d items of the visualizations', fix_visualizations(workspace))
-    return _expect_parquet(workspace.gold / 'gt_dataset' / 'test')
+    return parquet
+
+
+def render_visualizations(parquet: Path, folder: Path, workers: int) -> int:
+    """Write each gold record's ``<document_id>_layout.html`` to ``folder``, as docling-eval's ``create-gt`` does,
+    in ``workers`` processes. Returns how many records it rendered."""
+    import pyarrow.parquet as pq
+
+    columns = ['document_id', 'GroundTruthDocument', 'GroundTruthPictures', 'GroundTruthPageImages']
+    folder.mkdir(parents=True, exist_ok=True)
+    rows = (
+        row
+        for path in sorted(parquet.glob('*.parquet'))
+        for batch in pq.ParquetFile(path).iter_batches(batch_size=1, columns=columns)  # one record's images at a time
+        for row in batch.to_pylist()
+    )
+    with ProcessPoolExecutor(workers) as pool:
+        return sum(1 for _ in pool.map(_render_visualization, rows, repeat(folder)))
+
+
+def _render_visualization(row: dict[str, Any], folder: Path) -> None:
+    """docling-eval's ``save_ground_truth_visualization`` for one parquet row."""
+    from io import BytesIO
+
+    from docling_core.types.doc import DoclingDocument
+    from docling_eval.utils.utils import insert_images_from_pil
+    from docling_eval.visualisation.visualisations import save_single_document_html
+    from PIL import Image
+
+    def images(column: str) -> list[Image.Image]:
+        return [Image.open(BytesIO(image['bytes'])) for image in row[column] or []]
+
+    document = insert_images_from_pil(
+        DoclingDocument.model_validate_json(row['GroundTruthDocument']),
+        images('GroundTruthPictures'),
+        images('GroundTruthPageImages'),
+    )
+    save_single_document_html(folder / f'{row["document_id"]}.html', document, draw_reading_order=True)
 
 
 def upload(cvat: Path, client: Any, project_id: int, only: Collection[str] = (), per_task: int = 1) -> list[str]:
