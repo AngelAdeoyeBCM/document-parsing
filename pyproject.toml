@@ -8,6 +8,7 @@ dependencies = [
     "pypdf>=5",
     "pypdfium2>=4.30",
     "pyyaml>=6",
+    "numpy>=2",  # `evaluation compare` bootstrap
     "fonttools>=4.60",  # pypdf's 'fonts' extra: decodes embedded fonts during text extraction
 ]
 

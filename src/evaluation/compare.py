@@ -6,11 +6,11 @@ written to ``<other run>/evaluation/compare_<base run>.csv``, so it is logged wi
 
 from __future__ import annotations
 
-import random
-import statistics
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
+
+import numpy as np
 
 from .score import EVALUATION_DIR, as_number, read_csv, write_csv
 
@@ -57,22 +57,21 @@ def compare(
     if not diffs:
         return None
 
-    documents, rng = sorted(diffs), random.Random(seed)
-
-    def mean(sample: Iterable[str]) -> float:
-        return statistics.fmean(d for document in sample for d in diffs[document])
-
-    boot = sorted(mean(rng.choices(documents, k=len(documents))) for _ in range(n))
-    flat = [d for document in documents for d in diffs[document]]
+    documents = sorted(diffs)
+    sums = np.array([sum(diffs[document]) for document in documents])
+    counts = np.array([len(diffs[document]) for document in documents])
+    picks = np.random.default_rng(seed).integers(len(documents), size=(n, len(documents)))
+    boot = np.sort(sums[picks].sum(axis=1) / counts[picks].sum(axis=1))  # each resample's mean over its pages
+    flat = np.concatenate([diffs[document] for document in documents])
     return {
         'documents': len(documents),
         'pages': len(flat),
-        'diff': mean(documents),
-        'low': boot[int(0.025 * n)],
-        'high': boot[int(0.975 * n)],
-        'higher': sum(d > 0 for d in flat),  # other above base; whether that is better depends on the metric
-        'equal': sum(d == 0 for d in flat),
-        'lower': sum(d < 0 for d in flat),
+        'diff': float(flat.mean()),
+        'low': float(boot[int(0.025 * n)]),
+        'high': float(boot[int(0.975 * n)]),
+        'higher': int((flat > 0).sum()),  # other above base; whether that is better depends on the metric
+        'equal': int((flat == 0).sum()),
+        'lower': int((flat < 0).sum()),
     }
 
 

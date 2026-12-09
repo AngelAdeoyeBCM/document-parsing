@@ -107,10 +107,12 @@ The conventions the user has settled; a revision must not break them.
 - **One box per thing.** The pre-annotation sometimes drew a `picture` and a `table` on the same spot;
   `duplicate-boxes` deletes the one on no line. Whether the other should be a chart or a table is decided by hand.
 - **Text inside a chart or table gets no box**: axis labels, legends, cells, a title inside the plot frame.
-- **A chart's own title is part of the picture.** If the figure has an "Exhibit/Figure N" caption, the chart's
-  title drawn centred above the plot goes inside the picture box, not in a caption. A subtitle flush with the
-  chart's left edge, in the report's own style, stays a second caption. Where the centred title is a figure's only
-  caption (BNP), it stays a caption.
+- **A chart's own titles are part of the picture.** If the figure has an "Exhibit/Figure N" caption, everything
+  between it and the plot that describes that one chart (its title, centred or flush left, its measure, units or
+  model) goes inside the picture box, not in a caption: it is context for reading the chart. Three exceptions stay
+  captions: the numbered "Exhibit N" caption itself; a title shared by several panels (a subcaption, below); and a
+  table's subtitle, as the table's box takes all the text inside it. Where the title is a figure's only caption
+  (BNP), it stays a caption.
 - **One box per chart.** Several charts side by side, each with its own title and axes, are one `picture` box
   each, not one box over all of them. Small multiples that share an axis stay one box: for example, a row of
   panels where only the leftmost carries the category labels for all of them.
@@ -122,13 +124,18 @@ The conventions the user has settled; a revision must not break them.
   layer, on every page, even when it has a text layer. So is a header or footer with no text (Morgan Stanley's
   logo reads as "M"). Margin logos are on the reading order, after whatever is left of them on their line: the
   Morgan Stanley logo, then the "Idea" badge.
-- **Captions.** "Figure 3: …"-style lines are `caption`s. A subtitle line between the "Figure N" line and the plot
-  is a second caption of the same chart. **Every chart and table in a figure is linked** with `to_caption` to the
+- **Captions.** "Figure 3: …"-style lines are `caption`s. A table's subtitle, between the "Figure N" line and the
+  table, is a second caption of the same table. **Every chart and table in a figure is linked** with `to_caption` to the
   figure's caption, and with `to_footnote` to its footnotes. Links matter even though docling-eval keeps the
   caption only on the first: the links are the record of the group. Links stay in the chart's column. A chart
   with its own "Source:" line under it links to that one only, never to the one under the chart beside it. A
   caption or footnote left of a chart serves it only when the chart has none of its own, as in a row of charts
   under one caption.
+- **Figures, panels and subcaptions.** A figure is one "Exhibit/Figure N" caption and everything down to its last
+  footnote. Each panel in it (a chart with its own axes, or a table) is one box. A title over **one** panel is that
+  chart's own title (above). A title spanning **several** panels, such as a banner over a row of charts, is a
+  **subcaption**: a `caption` linked from the panels under it only. Every panel is still linked to the figure's
+  caption and its footnotes. Labels and units at the panels' axes ("Oil", "Percent") are inside the chart boxes.
 - **Footnotes.** Lines starting "Source:", "Note:", "*" or "©" under a chart or table are `footnote`s. Draw one box
   per paragraph: the "Source:" line on its own, and a multi-line note as one box.
 - **One box per block.** A page header's stacked lines are one `page_header` box. An author's name with its
@@ -140,7 +147,8 @@ The conventions the user has settled; a revision must not break them.
 - **Section headers** have a `level`, from their font size and weight across the document: the largest style is
   level 1.
 - **Reading order.** Page header, then the body column by column, then author blocks, then page footer. A figure
-  reads as caption, subtitle, the chart or table, then its footnotes.
+  reads as caption, the chart (its titles inside it) or the table's subtitle and table, then its footnotes. A figure of several rows reads as its
+  caption, then each row's subcaption and its panels left to right, then the footnotes.
 
 ## Running commands on the GPU box
 

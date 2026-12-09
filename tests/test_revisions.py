@@ -22,6 +22,7 @@ from annotation.revisions import (
     link_order,
     margin_logos,
     non_figure_pictures,
+    panel_subcaptions,
     read_lines,
     section_levels,
     split_charts,
@@ -180,6 +181,32 @@ def test_figure_links_gives_side_by_side_charts_each_their_own_source() -> None:
     assert {_link(boxes) for boxes in _lines(sheet, 'to_footnote')} == {(left, notes[0]), (right, notes[1])}
 
 
+def test_panel_subcaptions_link_each_rows_title_to_its_panels_under_the_figure_caption() -> None:
+    sheet = _sheet()
+    exhibit = _box(sheet, 'caption', (50, 100, 750, 130), 'Exhibit 6: Utilization rates')
+    first = _box(sheet, 'caption', (60, 140, 740, 155), 'China Ethylene Production')
+    top = [_box(sheet, 'picture', (x, 160, x + 340, 350), type='CHART') for x in (50, 410)]
+    second = _box(sheet, 'text', (60, 360, 740, 375), 'China Propylene Production')  # mislabelled
+    bottom = [_box(sheet, 'picture', (x, 380, x + 340, 570), type='CHART') for x in (50, 410)]
+    note = _box(sheet, 'footnote', (50, 580, 750, 600), 'Source: X')
+    other = _box(sheet, 'caption', (50, 680, 750, 700), 'Exhibit 7: Money')
+    subtitle = _box(sheet, 'caption', (50, 705, 200, 720), '% yoy')  # over one panel: the report's subtitle
+    pair = [_box(sheet, 'picture', (x, 730, x + 340, 900), type='CHART') for x in (50, 410)]
+    _line(sheet, 'to_caption', top[0], first)
+    _line(sheet, 'to_caption', bottom[0], first)  # the next row's
+
+    assert _twice(panel_subcaptions, sheet) == 1 + 3 + 1
+    assert second.label == 'caption'
+    expected = {(chart, first) for chart in top} | {(chart, second) for chart in bottom}
+    assert {_link(boxes) for boxes in _lines(sheet, 'to_caption')} == expected
+
+    figure_links(sheet, [sheet])
+    links = {_link(boxes) for boxes in _lines(sheet, 'to_caption')}
+    assert {(chart, exhibit) for chart in top + bottom} | {(chart, other) for chart in pair} <= links
+    assert (pair[0], subtitle) not in links
+    assert {_link(boxes) for boxes in _lines(sheet, 'to_footnote')} == {(chart, note) for chart in top + bottom}
+
+
 def test_column_links_removes_links_to_the_next_columns_caption_or_footnote_only() -> None:
     sheet = _sheet()
     captions = [_box(sheet, 'caption', (x, 100, x + 300, 130), f'Figure {n}: Rates') for n, x in ((1, 50), (2, 450))]
@@ -207,20 +234,27 @@ def test_column_links_keeps_a_footnote_left_of_a_table_that_no_other_chart_is_ov
     assert _twice(column_links, sheet) == 0
 
 
-def test_chart_titles_folds_a_charts_own_title_into_it_but_not_a_subtitle() -> None:
+def test_chart_titles_folds_a_charts_own_titles_into_it_but_not_shared_or_table_ones() -> None:
     sheet = _sheet()
     _box(sheet, 'caption', (50, 100, 600, 120), 'Exhibit 1: Output')
     title = _box(sheet, 'caption', (200, 130, 500, 145), 'Electricity Output')  # centred over the plot
-    chart = _box(sheet, 'picture', (50, 150, 650, 400), type='CHART')
+    chart = _box(sheet, 'picture', (50, 150, 650, 300), type='CHART')
     inner = _box(sheet, 'caption', (250, 160, 450, 175), 'Electricity, % yoy')  # inside it
-    _box(sheet, 'caption', (50, 500, 600, 520), 'Exhibit 2: Money')
-    subtitle = _box(sheet, 'caption', (50, 525, 600, 540), 'M1 and M2, % yoy')  # flush left: the report's subtitle
-    _box(sheet, 'picture', (50, 550, 650, 800), type='CHART')
+    _box(sheet, 'caption', (50, 320, 600, 340), 'Exhibit 2: Money')
+    subtitle = _box(sheet, 'caption', (50, 345, 600, 360), 'M1 and M2, % yoy')  # flush left
+    flush = _box(sheet, 'picture', (50, 365, 650, 500), type='CHART')
+    _box(sheet, 'caption', (50, 520, 750, 540), 'Exhibit 3: Rates')
+    shared = _box(sheet, 'caption', (60, 545, 740, 560), 'Policy rates')  # over both panels: their subcaption
+    for x in (50, 410):
+        _box(sheet, 'picture', (x, 565, x + 340, 700), type='CHART')
+    _box(sheet, 'caption', (50, 720, 750, 740), 'Exhibit 4: Fair value')
+    tabled = _box(sheet, 'caption', (50, 745, 600, 760), 'Fair value of USD pairs')  # a table's
+    _box(sheet, 'table', (50, 765, 750, 900))
     _line(sheet, 'to_caption', chart, title)
 
-    assert _twice(chart_titles, sheet) == 2
-    assert title not in sheet.page.boxes and inner not in sheet.page.boxes and subtitle in sheet.page.boxes
-    assert chart.rect == (50, 130, 650, 400)
+    assert _twice(chart_titles, sheet) == 3
+    assert not {title, inner, subtitle} & set(sheet.page.boxes) and {shared, tabled} <= set(sheet.page.boxes)
+    assert (chart.rect, flush.rect) == ((50, 130, 650, 300), (50, 345, 650, 500))
     assert _lines(sheet, 'to_caption') == []
 
 

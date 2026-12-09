@@ -41,8 +41,12 @@ conclusion: >-
   which table structure off (E3) cuts to 1.3 times with no change to the text. The largest remaining leak is
   footnotes, sources and disclaimers: only 19% are kept out and they make up half of the body's leak (footnote box
   F1 0.15), a layout problem for a later stage. Next: E5 combining pypdfium2, table structure off and separators
-  off. Caveat: 471 of 5215 gold boxes still hold docling-parse text awaiting transcription, which can flatter
-  docling-parse on garbling and loss.
+  off. Caveat: 471 of 5215 gold boxes (9%) still hold the draft text docling-parse gave them, not yet transcribed
+  from the page image. In those boxes the gold repeats docling-parse's own mistakes: a word it dropped is missing
+  from the gold too, and a garbled or split word ("posit ioning") is in the gold as read. So B0 is not charged for
+  them as loss or broken-word leak, while pypdf and pypdfium2, reading the same words correctly, are. Garble rate
+  needs no gold and is unaffected. The bias runs one way, so Docling's extra loss against pypdf and E1's gains
+  over docling-parse are, if anything, understated, and E1's rise in broken-word leak may be partly this artefact.
 targets:
   A: Clean text (everything the parser read)
   B: Pre-cleaning (non-body text removed before serialization)

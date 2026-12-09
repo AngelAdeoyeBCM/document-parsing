@@ -33,14 +33,17 @@ The revisions in REVISIONS, in the order ``--revise all`` runs them, keep these 
 - figure-types: a body picture linked to a caption or footnote, or under the caption of a chart, is a CHART;
 - non-figure-pictures: any other body picture that is not a CHART or INFOGRAPHIC goes to FURNITURE, as a LOGO if
   it is one, else OTHER;
-- chart-titles: a chart's own title (a caption inside its box, or centred just above it), under the figure's
-  'Exhibit N' caption, is part of the picture, not a caption; a subtitle flush with the chart's left edge stays;
 - split-charts: a chart box over several charts side by side, with blank gutters between them, becomes one box per
-  chart;
+  chart (before chart-titles, so that a title shared by both does not bridge the gutter);
+- chart-titles: a chart's own title or subtitle (a caption inside its box, or just above it and over no other chart
+  or table), under the figure's 'Exhibit N' caption, is part of the picture, not a caption: it is context for
+  reading the chart; a title shared by several panels, and a table's subtitle, stay captions;
 - tight-pictures: a chart's box fits its ink: titles, axes, labels and legends, nothing else;
-- figure-links: every chart and table is linked to its figure's caption (the nearest above it, with nothing but
-  charts and tables between) and footnotes, as docling-eval keeps a caption only on the first chart linked to it;
-  a chart with its own footnote in its column links to that one only;
+- panel-subcaptions: a title under an 'Exhibit N' caption spanning a row of two or more panels (charts or tables)
+  directly below it is a caption linked from those panels only, not from another row's;
+- figure-links: every chart and table is linked to its figure's caption (the 'Exhibit N' one above it, through any
+  subtitles and subcaptions, with nothing but charts and tables between) and footnotes, as docling-eval keeps a
+  caption only on the first chart linked to it; a chart with its own footnote in its column links to that one only;
 - column-links: a link from a chart to the caption or footnote of the column beside it goes, where the chart has
   one of its own;
 - header-paragraphs: stacked lines of one page-header block, and an author's name with their contact lines, are one
@@ -76,6 +79,7 @@ from .corrections import (
     CAPTION,
     CONTACT,
     POINT_SLACK,
+    SUBTITLES,
     TOP_MARGIN,
     Box,
     Page,
@@ -125,10 +129,7 @@ STACK_GAP = 0.6  # most two stacked lines of a block are apart, as a share of th
 SIDE = 0.02  # how far right of a chart, as a share of the page width, its caption or footnote may start
 BOLD = 600  # the least font weight read as bold
 LETTER = re.compile(r'\s*[A-Za-z]?\s*')  # the text layer of a logo drawn as a header: nothing, or a stray letter
-TITLE, TITLE_GAP = (
-    0.15,
-    0.04,
-)  # a chart's title: centred to this share of its width, at most this share of the height above
+TITLE_GAP = 0.04  # a chart's title or subtitle: at most this share of the page height above it
 
 
 def push(
@@ -351,8 +352,17 @@ def _caption_above(page: Page, box: Box) -> Box | None:
     return max(own or [nearest], key=lambda caption: (caption.rect[3], caption.rect[0]))
 
 
+def _figure_caption(page: Page, box: Box) -> Box:
+    """The 'Exhibit N' caption the box sits under, through any subtitles and panel subcaptions between; else itself."""
+    found, seen = box, {box}
+    while not CAPTION.match(found.text.strip()) and (above := _caption_above(page, found)) and above not in seen:
+        found = above
+        seen.add(found)
+    return found if CAPTION.match(found.text.strip()) else box
+
+
 def _captions(page: Page, lines: list[Line]) -> dict[Box, Box]:
-    """Each chart's or table's caption: the one a link joins it to, else the caption above it."""
+    """Each chart's or table's figure caption: from the caption a link joins it to, else the caption above it."""
     owner = {}
     for line, boxes in lines:
         pair = _link(boxes)
@@ -361,7 +371,7 @@ def _captions(page: Page, lines: list[Line]) -> dict[Box, Box]:
     for box in _containers(page):
         if box not in owner and (caption := _caption_above(page, box)):
             owner[box] = caption
-    return owner
+    return {box: _figure_caption(page, caption) for box, caption in owner.items()}
 
 
 # Images
@@ -522,23 +532,31 @@ def chart_titles(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
     page = sheet.page
     lines = read_lines(page)
 
+    def under(title: Box) -> list[Box]:
+        """The charts and tables directly under the title, across its width, with nothing else between."""
+        top = title.rect[3]
+        return [
+            box
+            for box in containers
+            if _across(title, box)
+            and box.rect[1] >= top - POINT_SLACK
+            and _clear(page, top, box.rect[1], *box.rect[::2])
+        ]
+
     def title_of(chart: Box, title: Box) -> bool:
-        """Whether the caption is the chart's own title: inside its box, or centred just above it, inset from its
-        sides (a caption flush with the chart's left edge is the report's subtitle), under the figure's caption."""
-        x0, y0, x1, _ = chart.rect
-        inset = x0 + SIDE * page.width <= title.rect[0] and title.rect[2] <= x1 - SIDE * page.width
-        centred = abs(title.rect[0] + title.rect[2] - x0 - x1) / 2 <= TITLE * (x1 - x0)
-        above = -POINT_SLACK <= y0 - title.rect[3] <= TITLE_GAP * page.height
-        figure = _caption_above(page, title)
+        """Whether the caption is the chart's own title or subtitle: inside its box, or just above it and over no
+        other chart or table (a title shared by a row of panels is their subcaption), under the figure's caption."""
+        above = -POINT_SLACK <= chart.rect[1] - title.rect[3] <= TITLE_GAP * page.height
         return (
             title.label == 'caption'
-            and (_inside(title, chart) or (inset and centred and above))
+            and title.layer == 'BODY'
+            and (_inside(title, chart) or (above and under(title) == [chart]))
             and not CAPTION.match(title.text.strip())
-            and figure is not None
-            and bool(CAPTION.match(figure.text.strip()))  # the figure has its 'Exhibit N' caption
+            and _figure_caption(page, title) is not title  # the figure has its 'Exhibit N' caption
         )
 
     changed = 0
+    containers = _containers(page)
     for chart in [box for box in _body_pictures(page) if _attribute(box, 'type') in FIGURES]:
         while title := next((box for box in page.boxes if title_of(chart, box)), None):
             x0, y0, x1, y1 = chart.rect
@@ -612,6 +630,43 @@ def tight_pictures(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
     if changed:
         write_lines(page, lines)
     return _count('chart box fitted to its ink', changed)
+
+
+def panel_subcaptions(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
+    page = sheet.page
+    links = [
+        (line, pair) for line, boxes in read_lines(page) if line.get('label') == 'to_caption' and (pair := _link(boxes))
+    ]
+    have = {pair for _, pair in links}
+    containers = _containers(page)
+    changed: Counter[str] = Counter()
+    for sub in sorted(page.boxes, key=lambda box: box.rect[1]):  # top down: one row's subcaption leads to the next's
+        if sub.label not in ('caption', *SUBTITLES) or sub.layer != 'BODY' or CAPTION.match(sub.text.strip()):
+            continue
+        under = [
+            box
+            for box in containers
+            if _across(sub, box)
+            and box.rect[1] >= sub.rect[3] - POINT_SLACK
+            and _clear(page, sub.rect[3], box.rect[1], box.rect[0], box.rect[2])
+        ]
+        row = min((box.rect[3] for box in under), default=0.0)  # the bottom of the nearest panel
+        panels = sorted((box for box in under if box.rect[1] < row), key=lambda box: box.rect[0])
+        if len(panels) < 2 or _figure_caption(page, sub) is sub:
+            continue
+        if sub.label != 'caption':
+            sub.label = 'caption'
+            changed['title over a row of panels to a caption'] += 1
+        for panel in panels:
+            if (panel, sub) not in have:
+                _add_link(page, 'to_caption', panel, sub)
+                have.add((panel, sub))
+                changed['panel linked to its subcaption'] += 1
+        for line, (container, target) in links:
+            if target is sub and container not in panels and line in list(page.image):
+                page.image.remove(line)
+                changed["link to another row's subcaption removed"] += 1
+    return changed
 
 
 def _footnote_below(page: Page, boxes: list[Box]) -> Box | None:
@@ -797,9 +852,10 @@ REVISIONS: dict[str, Revision] = {
     'brand-marks': brand_marks,
     'figure-types': figure_types,
     'non-figure-pictures': non_figure_pictures,
-    'chart-titles': chart_titles,
     'split-charts': split_charts,
+    'chart-titles': chart_titles,
     'tight-pictures': tight_pictures,
+    'panel-subcaptions': panel_subcaptions,
     'figure-links': figure_links,
     'column-links': column_links,
     'header-paragraphs': header_paragraphs,

@@ -334,7 +334,9 @@ It runs anywhere the `cvat/` folder is, in about a minute, and makes these corre
 - **Captions.** Lines starting `Figure 3:`, `Exhibit 3.`, `Figure 3 Title` and the like are labelled `caption`.
   Where a document's figure numbering skips a number, the caption is usually inside the chart's box. It is cut out
   of the top or bottom edge of the chart into its own caption box. A subtitle between a caption and its chart (units,
-  `Change in payrolls, SA, 000's`) is labelled `caption` as well, so that it stays out of the body text.
+  `Change in payrolls, SA, 000's`) is labelled `caption` as well, so that it stays out of the body text. The
+  `chart-titles` revision (`annotation push`) later folds a chart's own subtitle into its picture box, as context
+  for reading the chart. A table's subtitle and a title shared by several panels stay captions.
 - **Footnotes.** Lines starting `Source:` are labelled `footnote`. So are lines directly under a chart or table that
   start with `Note:`, `*` or `©`, or that contain `Source:`, together with any short unmarked lines between them and
   the chart (`Dashed line indicates consensus`). A `Source:` line inside the bottom of a chart's box is cut out into

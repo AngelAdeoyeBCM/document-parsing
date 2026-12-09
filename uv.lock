@@ -1364,6 +1364,8 @@ source = { editable = "." }
 dependencies = [
     { name = "fonttools", version = "4.68.0", source = { registry = "https://nexus.bluecrest.local/repository/pypi-group/simple" }, marker = "sys_platform == 'win32'" },
     { name = "fonttools", version = "4.69.0", source = { registry = "https://nexus.bluecrest.local/repository/pypi-group/simple" }, marker = "sys_platform != 'win32'" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://nexus.bluecrest.local/repository/pypi-group/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://nexus.bluecrest.local/repository/pypi-group/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "pillow" },
     { name = "pypdf" },
     { name = "pypdfium2" },
@@ -1398,6 +1400,7 @@ requires-dist = [
     { name = "docling-eval", extras = ["cvat-tools"], marker = "extra == 'annotation'" },
     { name = "fonttools", specifier = ">=4.60" },
     { name = "mlflow", marker = "extra == 'tracking'" },
+    { name = "numpy", specifier = ">=2" },
     { name = "pillow", specifier = ">=12" },
     { name = "pyarrow", marker = "extra == 'annotation'" },
     { name = "pyarrow", marker = "extra == 'gold'" },
