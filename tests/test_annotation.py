@@ -283,6 +283,11 @@ def test_pull_exports_only_documents_whose_jobs_are_all_completed_and_where_link
         'doc_b_page_000002.png  in progress  https://app.cvat.ai/tasks/9/jobs/3?frame=3'
     ]
 
+    assert pull(tmp_path / 'cvat', client, 7, include_open=True) == (['a', 'b'], [])
+    with zipfile.ZipFile(tmp_path / 'cvat' / 'cvat_annotations' / 'zips' / PULLED) as archive:
+        pages = ElementTree.fromstring(archive.read('annotations.xml')).iter('image')
+        assert [page.get('name') for page in pages] == names
+
 
 def test_push_imports_only_tasks_a_revision_changed_after_backing_them_up(tmp_path: Path) -> None:
     import types

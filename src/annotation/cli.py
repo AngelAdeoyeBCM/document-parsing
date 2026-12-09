@@ -15,7 +15,9 @@
    annotation push [dataset] --revise <name>   a systematic revision of the annotations in CVAT (annotation/revisions.py)
 
 Annotate on a rolling basis: complete jobs, pull and collect again. To fix a page seen in the gold visualizations,
-``annotation where <hash>`` links to it in CVAT; reopen its job, fix it, complete it and pull again. ``annotation
+``annotation where <hash>`` links to it in CVAT; reopen its job, fix it, complete it and pull again. To revise
+documents still in progress in bulk, ``annotation pull --include-open`` and collect, find the errors in the
+visualizations, then ``annotation push``. ``annotation
 tasks`` says which split each task's documents are in, so the screening documents can be done first. The CVAT
 commands read the server and project from --host and --project, or CVAT_HOST and CVAT_PROJECT.
 """
@@ -86,6 +88,9 @@ def _arguments() -> argparse.ArgumentParser:
     pulling = commands.add_parser('pull', help='export the documents whose CVAT jobs are all completed, for collect')
     pulling.add_argument('dataset', type=Path, nargs='?', default=DEFAULT_WORKSPACE)
     _cvat_arguments(pulling)
+    pulling.add_argument(
+        '--include-open', action='store_true', help='also documents with jobs still open, to review and revise them'
+    )
     pulling.set_defaults(handler=_pull)
 
     from .revisions import REVISIONS
@@ -200,8 +205,10 @@ def _upload(args: argparse.Namespace) -> int:
 def _pull(args: argparse.Namespace) -> int:
     workspace = Workspace(args.dataset)
     with _client(args) as client:
-        finished, open_ = pull(workspace.cvat, client, args.project)
-    logger.info('%d documents finished, %d still open: %s', len(finished), len(open_), workspace.zips / PULLED)
+        finished, open_ = pull(workspace.cvat, client, args.project, args.include_open)
+    logger.info('%d documents pulled, %d left out: %s', len(finished), len(open_), workspace.zips / PULLED)
+    if args.include_open:
+        logger.warning('this pull holds unchecked pages; pull again without --include-open before the final collect')
     others = [path.name for path in workspace.zips.glob('*.zip') if path.name != PULLED]
     if others:
         logger.warning('collect also reads these older exports, which may hold unchecked pages: %s', others)

@@ -126,15 +126,16 @@ def upload(cvat: Path, client: Any, project_id: int, only: Collection[str] = (),
 PULLED = 'cvat_pull.zip'  # in cvat_annotations/zips; each pull replaces it
 
 
-def pull(cvat: Path, client: Any, project_id: int) -> tuple[list[str], list[str]]:
+def pull(cvat: Path, client: Any, project_id: int, include_open: bool = False) -> tuple[list[str], list[str]]:
     """Export the project's finished documents into ``cvat_annotations/zips/cvat_pull.zip``, replacing the last pull.
 
     A document is finished when every page of it (every ``doc_<hash>_page_*`` image in ``cvat_tasks``) is in a job
     marked completed in CVAT; a document with any page still open is left out, so its annotations wait for the rest.
-    Returns the finished documents' and the other documents' hashes.
+    ``include_open`` counts every page in CVAT as finished, whatever its job's state, to review and revise documents
+    still in progress. Returns the finished documents' and the other documents' hashes.
     """
     pages = list(_pages(client, project_id))
-    done = {name for _, job, _, name in pages if _value(job.state) == 'completed'}
+    done = {name for _, job, _, name in pages if include_open or _value(job.state) == 'completed'}
     documents: dict[str, set[str]] = {}
     for image in (image for folder in _task_folders(cvat) for image in folder.iterdir()):
         documents.setdefault(_document(image.name), set()).add(image.name)
