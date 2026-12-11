@@ -13,11 +13,13 @@ Transcription rules, so that every box follows the same conventions:
   alike and leaves the comparisons with B0 unchanged; nothing outside the box, nothing invisible (hidden link
   targets, chart labels behind the text), nothing the draft has that the image doesn't
 - a word broken by a hyphen at a line end is joined ('infla-' 'tion': 'inflation'); a hyphenated word broken at its
-  hyphen keeps it ('near-' 'term': 'near-term'); a hanging hyphen stays ('short- to medium-term')
+  hyphen keeps it ('near-' 'term': 'near-term'), as does a term broken at a slash ('EV/' 'EBITDA': 'EV/EBITDA'); a
+  hanging hyphen stays ('short- to medium-term')
 - superscript ordinals and subscripts join their word ('80th', 'X1'); footnote markers are a separate token
   ('report 1'); ligatures are written out ('fi')
 - bullets and symbols as the page shows them (●, ■, •), never a broken character (\\ufffd, \\x98, private-use)
-- quote style (straight or curly) and spacing around punctuation as the draft has them: scoring compares words
+- quote style (straight or curly), spacing around punctuation and letter case (a small-caps or all-caps font
+  shows capitals) as the draft has them: scoring compares words
 - the page's own typos are kept ('Tanakan'); a box drawn too small for its text is noted for CVAT, not filled in
 
 Transcriptions are keyed by document, page and box, so the gold can grow: a re-collect keeps them all and only new

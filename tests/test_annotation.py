@@ -119,12 +119,15 @@ def test_prepare_needs_a_dataset_and_runs_docling_eval_in_order(tmp_path: Path, 
     with zipfile.ZipFile(workspace.zips / 'project.zip', 'w') as files:  # one export holding both tasks' pages
         files.writestr('annotations.xml', export.format('images', 1, 'text') + '')
         files.writestr('more/annotations.xml', export.format('images', 2, 'table'))
+    outputs['CVAT'].mkdir(parents=True)
+    (outputs['CVAT'] / 'shard_000000_000001.parquet').touch()  # a past build's
     rendered: list[tuple[Path, int]] = []
     monkeypatch.setattr(
         cvat_module, 'render_visualizations', lambda parquet, _, workers: rendered.append((parquet, workers)) or 0
     )
     assert collect(workspace, workers=3) == outputs['CVAT']
     assert calls[-1][:3] == ['create-gt', '--benchmark', 'CVAT']
+    assert [path.name for path in outputs['CVAT'].iterdir()] == ['shard_000000_000000.parquet']  # its own only
     assert calls[-1][-1] == '--no-do-visualization' and rendered == [(outputs['CVAT'], 3)]  # rendered in parallel
     written = sorted(path.name for path in (workspace.cvat / 'cvat_tasks').glob('*_set_A.xml'))
     assert written == ['task_00_set_A.xml', 'task_01_set_A.xml']  # where docling-eval reads the gold from

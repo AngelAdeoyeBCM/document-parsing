@@ -507,6 +507,62 @@ def test_page_footnotes_leave_a_page_with_text_alone() -> None:
     assert _twice(page_footnotes, sheet) == 0
 
 
+def test_page_footnotes_link_a_source_under_the_commentary_to_every_chart() -> None:
+    sheet = _sheet()  # State Street: charts left, commentary right, one source at the page bottom
+    charts = [_box(sheet, 'picture', (50, y, 450, y + 300), type='CHART') for y in (100, 450)]
+    _box(sheet, 'text', (500, 100, 750, 740), 'Weekly Insights')
+    note = _box(sheet, 'footnote', (500, 760, 750, 775), 'Source: State Street Global Markets')
+    _box(sheet, 'page_footer', (50, 950, 300, 970), 'Information Classification General', layer='FURNITURE')
+
+    assert _twice(page_footnotes, sheet) == 2
+    assert [_link(boxes) for boxes in _lines(sheet, 'to_footnote')] == [(chart, note) for chart in charts]
+
+
+def test_page_footnotes_leave_a_source_under_its_own_chart_alone() -> None:
+    sheet = _sheet()
+    _box(sheet, 'picture', (50, 100, 750, 400), type='CHART')
+    _box(sheet, 'text', (50, 450, 750, 600), 'Body')
+    _box(sheet, 'picture', (50, 620, 750, 880), type='CHART')
+    _box(sheet, 'footnote', (50, 900, 750, 920), 'Source: X')
+
+    assert _twice(page_footnotes, sheet) == 0
+
+
+def test_figure_links_reach_tables_stacked_past_a_tables_own_footnote() -> None:
+    sheet = _sheet()
+    caption = _box(sheet, 'caption', (50, 100, 750, 120), 'Figure 14: Yield pick-up')
+    tables = [_box(sheet, 'table', (50, y, 750, y + 100)) for y in (130, 260, 380)]
+    _box(sheet, 'footnote', (50, 235, 200, 250), '^ Pickup relative to Germany')
+
+    _twice(figure_links, sheet)
+    assert {_link(boxes) for boxes in _lines(sheet, 'to_caption')} == {(table, caption) for table in tables}
+
+
+def test_figure_links_stop_at_a_source_line_over_the_next_chart() -> None:
+    sheet = _sheet()  # BNP: a column of charts, each with its own source, under one chart's title
+    caption = _box(sheet, 'caption', (50, 100, 400, 120), 'FX Positioning Tracker')
+    first = _box(sheet, 'picture', (50, 130, 750, 300), type='CHART')
+    note = _box(sheet, 'footnote', (50, 310, 300, 325), 'Source: BNP Paribas')
+    second = _box(sheet, 'picture', (50, 340, 750, 500), type='CHART')
+    _box(sheet, 'footnote', (50, 510, 300, 525), 'Source: BNP Paribas')
+
+    _twice(figure_links, sheet)
+    assert {_link(boxes) for boxes in _lines(sheet, 'to_caption')} == {(first, caption)}
+    assert (first, note) in {_link(boxes) for boxes in _lines(sheet, 'to_footnote')}
+    assert all(_link(boxes)[0] is not second for boxes in _lines(sheet, 'to_caption'))
+
+
+def test_paragraphs_do_not_read_a_paragraph_over_the_header_above_it() -> None:
+    sheet = _sheet()
+    upper = _box(sheet, 'text', (50, 100, 380, 400), 'Body')
+    header = _box(sheet, 'section_header', (50, 420, 380, 440), 'Copper vs. Aluminium')
+    lower = _box(sheet, 'text', (50, 460, 380, 700), 'Body')  # 60 apart: under STACK_GAP of either height
+    _line(sheet, 'reading_order', upper, header, lower)
+
+    assert _twice(paragraphs, sheet) == 0
+    assert _lines(sheet, 'reading_order') == [[upper, header, lower]]
+
+
 def test_reading_order_orphans_go_after_the_box_above_in_their_column() -> None:
     sheet = _sheet()
     header = _box(sheet, 'page_header', (50, 20, 750, 40), 'Global Research')
@@ -534,12 +590,14 @@ def test_chart_tables_cut_a_picture_back_off_the_table_under_its_charts() -> Non
 def test_split_charts_cuts_a_grid_of_charts_but_not_a_chart_from_its_title(tmp_path: Path) -> None:
     grid = [(100, 100, 250, 250), (300, 100, 450, 250), (100, 300, 250, 450), (300, 300, 450, 450)]
     titled = [(100, 600, 300, 610), (100, 640, 300, 800)]  # a title well above its chart
-    sheet = _sheet(_image(tmp_path, *grid, *titled))
+    pie = [(500, 600, 700, 800), *((730, y, 800, y + 10) for y in range(620, 780, 20))]  # and a pie with its legend
+    sheet = _sheet(_image(tmp_path, *grid, *titled, *pie))
     four = _box(sheet, 'picture', (90, 90, 460, 460), type='CHART')
     one = _box(sheet, 'picture', (90, 590, 310, 810), type='CHART')
+    legended = _box(sheet, 'picture', (490, 590, 810, 810), type='CHART')
 
     assert _twice(split_charts, sheet) == 1
-    assert [box.rect for box in sheet.page.boxes if box is not one] == [
+    assert [box.rect for box in sheet.page.boxes if box not in (one, legended)] == [
         (x0, y0, x1 + 1, y1 + 1) for x0, y0, x1, y1 in grid
     ]
-    assert four not in sheet.page.boxes and one in sheet.page.boxes
+    assert four not in sheet.page.boxes and {one, legended} <= set(sheet.page.boxes)

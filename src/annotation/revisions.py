@@ -44,13 +44,15 @@ The revisions in REVISIONS, in the order ``--revise all`` runs them, keep these 
   are two): as a page header or footer if it has a text layer, else a FURNITURE picture of type LOGO;
 - notes-to-footnotes: a 'Source:' line, a note ('Note:', '*', '©') just under a chart, table or note, and a small
   numbered note at the page bottom are footnotes;
-- brand-marks: a box in the top or bottom margin at the same place on at least three pages of a document, most of
-  them pictures (a bank's logo), is a FURNITURE picture of type LOGO on every page;
 - figure-types: a body picture linked to a caption or footnote, or under the caption of a chart, is a CHART;
 - non-figure-pictures: any other body picture that is not a CHART or INFOGRAPHIC goes to FURNITURE, as a LOGO if
   it is one, else OTHER;
 - split-charts: a chart box over several charts side by side, stacked or in a grid, with blank gutters between
-  them, becomes one box per chart (every piece must have an axis of its own) (before chart-titles, so that a title shared by both does not bridge the gutter);
+  them, becomes one box per chart (every piece must have an axis of its own and be at least PEER of the largest's
+  area, so that a legend or key beside a pie is not cut off) (before chart-titles, so that a title shared by both
+  does not bridge the gutter);
+- brand-marks: a box in the top or bottom margin at the same place on at least three pages of a document, most of
+  them pictures (a bank's logo), is a FURNITURE picture of type LOGO on every page;
 - chart-titles: a chart's own title or subtitle (a caption inside its box, or just above it and over no other chart
   or table, up to FAR_TITLE above it over blank paper), under the figure's 'Exhibit N' caption, is part of the
   picture, not a caption: it is context for reading the chart; a title shared by several panels, and a table's
@@ -60,14 +62,15 @@ The revisions in REVISIONS, in the order ``--revise all`` runs them, keep these 
 - paragraphs: stacked lines of one page header, page footer or footnote (a footnote up to a marker: 'Source:',
   'Note:', '*', a number, a bullet), and an author's name with their contact lines, are one box: a layout model
   sees a block, and its fields (a title and date, a name and e-mail) are told apart after layout, from the text.
-  Stacked boxes left apart read one after another, down the block before across;
+  Stacked boxes left apart, with nothing between them, read one after another, down the block before across;
 - panel-subcaptions: a title under an 'Exhibit N' caption spanning a row of two or more panels (charts or tables)
   directly below it is a caption linked from those panels only, not from another row's;
 - figure-links: every chart and table is linked to its figure's caption (the 'Exhibit N' one above it, through any
-  subtitles and subcaptions, with nothing but charts and tables between) and footnotes, as docling-eval keeps a
+  subtitles and subcaptions, with nothing but charts, tables and notes other than a 'Source:' line between) and footnotes, as docling-eval keeps a
   caption only on the first chart linked to it; a chart with its own footnote in its column links to that one only;
 - page-footnotes: on a page of charts and tables with one footnote at the bottom (a chart pack), every one of them
-  without a footnote of its own links to it;
+  without a footnote of its own links to it; so does a page's only footnote, a 'Source:' line at the bottom of the
+  page under its text (State Street's commentary beside its charts);
 - column-links: a link from a chart to the caption or footnote of the column beside it goes, where the chart has
   one of its own;
 - margin-logos: a logo in the page margin is on the reading order, after what is left of it on its line;
@@ -147,6 +150,7 @@ SAME = 0.9  # two boxes overlapping this much (intersection over union) mark the
 TWIN = 0.7  # two boxes of one label overlapping this much are one drawn twice
 MARK_PAGES, MARK_IOU = 3, 0.5  # a brand mark: on this many pages at least, its boxes overlapping this much
 GUTTER, PIECE = 0.015, 0.08  # blank gutter between charts, narrowest chart: shares of the page width
+PEER = 0.3  # the least a piece of a split chart may be, as a share of the largest's area: else a legend
 AXIS = 0.5  # a chart has a column (an axis, a frame, a bar's base) inked over this share of its height, labels do not
 GROW, PAD, MOVE = 0.015, 2, 3  # tight boxes: ink looked for this share of the width around, padded, least change
 GAP = 0.008  # a blank gap this share of the page height ends a chart's ink
@@ -358,10 +362,12 @@ def _iou(a: Box, b: Box) -> float:
     return shared / (_area(a) + _area(b) - shared) if shared else 0.0
 
 
-def _clear(page: Page, top: float, bottom: float, left: float, right: float) -> bool:
-    """Whether nothing but charts and tables lies between ``top`` and ``bottom`` across ``left`` to ``right``."""
+def _clear(page: Page, top: float, bottom: float, left: float, right: float, notes: bool = False) -> bool:
+    """Whether nothing but charts and tables (and with ``notes``, footnotes other than a 'Source:' line, which ends a
+    figure) lies between ``top`` and ``bottom`` across ``left`` to ``right``."""
     return not any(
         box.label not in ('picture', 'table')
+        and not (notes and box.label == 'footnote' and not SOURCE_START.match(box.text))
         and box.layer == 'BODY'
         and top < (box.rect[1] + box.rect[3]) / 2 < bottom
         and box.rect[0] < right
@@ -376,9 +382,10 @@ def _across(a: Box, b: Box) -> bool:
 
 
 def _caption_above(page: Page, box: Box) -> Box | None:
-    """The nearest caption above the box whose left edge is not right of its own, with nothing but charts and tables
-    between them (the closest first, then the furthest right), preferring one on that line in the box's own column:
-    a caption left of the box titles it only if the box has none of its own (a row of charts under one caption)."""
+    """The nearest caption above the box whose left edge is not right of its own, with nothing but charts, tables and
+    their notes between them (the closest first, then the furthest right), preferring one on that line in the box's
+    own column: a caption left of the box titles it only if the box has none of its own (a row of charts under one
+    caption). A note between is a stacked table's own (a figure of several tables); a 'Source:' line ends a figure."""
     x0, y0, x1, _ = box.rect
     above = [
         caption
@@ -387,7 +394,7 @@ def _caption_above(page: Page, box: Box) -> Box | None:
         and caption.layer == 'BODY'
         and caption.rect[3] <= y0 + POINT_SLACK
         and caption.rect[0] <= x0 + SIDE * page.width
-        and _clear(page, caption.rect[3], y0, x0, x1)
+        and _clear(page, caption.rect[3], y0, x0, x1, notes=True)
     ]
     if not above:
         return None
@@ -436,10 +443,14 @@ def _ink(sheet: Sheet, rect: Rect, blank: Sequence[Rect] = ()) -> Any:
     from PIL import ImageDraw
 
     x0, y0, x1, y1 = (round(value) for value in rect)
-    mask = _page_image(sheet.image).crop((x0, y0, x1, y1)).point(lambda value: 255 if value < INK else 0)
+    image = _page_image(sheet.image)
+    mask = image.crop((x0, y0, x1, y1)).point(lambda value: 255 if value < INK else 0)
     draw = ImageDraw.Draw(mask)
-    for bx0, by0, bx1, by1 in blank:
-        draw.rectangle((bx0 - x0, by0 - y0, bx1 - x0, by1 - y0), fill=0)
+    width, height = image.size
+    off = [(x0, y0, -1, y1), (width, y0, x1, y1), (x0, y0, x1, -1), (x0, height, x1, y1)]  # past the image's edges
+    for bx0, by0, bx1, by1 in [*blank, *off]:
+        if bx1 >= bx0 and by1 >= by0:
+            draw.rectangle((bx0 - x0, by0 - y0, bx1 - x0, by1 - y0), fill=0)
     return mask
 
 
@@ -805,7 +816,7 @@ def chart_titles(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
 def _panels(page: Page, ink: Any, origin: tuple[float, float]) -> list[Rect]:
     """The charts in an ink mask whose top left is at ``origin`` on the page, in reading order: cut at blank bands
     across it, then at blank gutters down each row, and so on (a grid of charts, a stack of them), as long as every
-    piece is a chart with an axis of its own, not a title, a legend or a band of labels."""
+    piece is a chart with an axis of its own and of a size with the others, not a title, a legend or a band of labels."""
     for axis, size in ((1, page.height), (0, page.width)):
         spans = _spans(ink.getprojection()[axis], GUTTER * page.width)
         if len(spans) < 2 or any(end - start < PIECE * size for start, end in spans):
@@ -818,7 +829,8 @@ def _panels(page: Page, ink: Any, origin: tuple[float, float]) -> list[Rect]:
             pieces.append(
                 ((left, top, origin[0] + cut[0] + x1, origin[1] + cut[1] + y1), ink.crop(cut).crop((x0, y0, x1, y1)))
             )
-        if all(_has_axis(mask) for _, mask in pieces):
+        areas = [mask.width * mask.height for _, mask in pieces]
+        if all(_has_axis(mask) for _, mask in pieces) and min(areas) >= PEER * max(areas):
             return [rect for (rect, mask) in pieces for rect in _panels(page, mask, rect[:2])]
     return [(origin[0], origin[1], origin[0] + ink.width, origin[1] + ink.height)]
 
@@ -956,10 +968,11 @@ def figure_links(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
             point = _point_on(page, member)
             if min((box for box in page.boxes if _reaches(box, point)), key=_area) is not member:
                 continue  # under another box of the same size (a duplicate to delete by hand): no line can reach it
-            own = {note for note in notes if _across(note, member)}
+            under = {note for note in notes if note.rect[1] >= member.rect[3] - POINT_SLACK}  # not a table's above
+            own = {note for note in under if _across(note, member)}
             if (note := _footnote_below(page, [member])) and _across(note, member):
                 own.add(note)
-            own = own or notes  # a chart's own source, else the figure's
+            own = own or under  # a chart's own source, else the figure's
             for label, target in [('to_caption', caption), *(('to_footnote', note) for note in own)]:
                 if (label, member, target) not in have:
                     _add_link(page, label, member, target)
@@ -1043,7 +1056,7 @@ def paragraphs(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
     def stacked(upper: Box, lower: Box) -> bool:
         """Whether ``lower`` sits right under ``upper`` as the next line of its block: a page header's, footer's or
         footnote's (not past a marker that starts a new one: 'Source:', 'Note:', '*', a footnote number, a bullet),
-        or an author's lines."""
+        or an author's lines. Nothing lies between them: two paragraphs set a header or a paragraph apart are not."""
         gap = lower.rect[1] - upper.rect[3]
         shorter = min(upper.rect[3] - upper.rect[1], lower.rect[3] - lower.rect[1])
         return (
@@ -1052,6 +1065,13 @@ def paragraphs(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
             and upper.layer == lower.layer
             and abs(upper.rect[0] - lower.rect[0]) <= MOVE
             and -POINT_SLACK <= gap <= STACK_GAP * shorter
+            and not any(
+                box is not upper
+                and box is not lower
+                and _across(box, upper)
+                and upper.rect[3] - POINT_SLACK < (box.rect[1] + box.rect[3]) / 2 < lower.rect[1] + POINT_SLACK
+                for box in page.boxes
+            )
         )
 
     def continues(upper: Box, lower: Box) -> bool:
@@ -1242,14 +1262,28 @@ def page_footnotes(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
         return Counter()
     last = max(notes, key=lambda box: box.rect[3])
     text = [box for box in page.boxes if box.layer == 'BODY' and box.label in ('text', 'list_item')]
-    if any(box.rect[3] <= last.rect[1] for box in text) or any(
-        c.rect[3] > last.rect[1] + POINT_SLACK for c in containers
-    ):
-        return Counter()  # text above it, or a chart under it: not a page of figures with one note
+    if any(c.rect[3] > last.rect[1] + POINT_SLACK for c in containers):
+        return Counter()  # a chart under it: not the page's note
+    if any(box.rect[3] <= last.rect[1] for box in text) and not _page_source(page, last, notes):
+        return Counter()  # text above it: not a page of figures with one note
     lonely = [box for box in containers if box not in noted]
     for box in lonely:
         _add_link(page, 'to_footnote', box, last)
     return _count("chart or table linked to its page's only footnote", len(lonely))
+
+
+def _page_source(page: Page, note: Box, notes: list[Box]) -> bool:
+    """Whether ``note`` is a page's source line under its text (State Street): the page's only footnote, a 'Source:'
+    line, the last body box on the page, under text in its column rather than under a chart or table."""
+    body = [box for box in page.boxes if box.layer == 'BODY' and box is not note]
+    above = [box for box in body if _across(box, note) and box.rect[3] <= note.rect[1] + POINT_SLACK]
+    return (
+        len(notes) == 1
+        and bool(SOURCE_START.match(note.text))
+        and all(box.rect[3] <= note.rect[1] + POINT_SLACK for box in body)
+        and bool(above)
+        and max(above, key=lambda box: box.rect[3]).label in ('text', 'list_item')
+    )
 
 
 def _off_by_design(page: Page, box: Box) -> bool:

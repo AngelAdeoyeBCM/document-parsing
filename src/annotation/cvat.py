@@ -83,6 +83,8 @@ def collect(workspace: Workspace, workers: int = 16) -> Path:
         raise FileNotFoundError(f'no CVAT export in {workspace.zips}; export the annotations as a zip and put it there')
     tasks = place_exports(workspace.cvat, workspace.zips)
     logger.info('exported annotations of %d tasks: %s', len(tasks), ', '.join(tasks))
+    for stale in (workspace.gold / 'gt_dataset' / 'test').glob('*.parquet'):
+        stale.unlink()  # docling-eval leaves a past build's shards beside its own, doubling their documents
     _docling_eval(
         'create-gt', '--benchmark', 'CVAT', '--dataset-source', workspace.cvat, '--output-dir', workspace.gold,
         '--no-do-visualization',

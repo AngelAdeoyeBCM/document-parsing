@@ -87,13 +87,13 @@ uv sync --all-extras
 
 ### Which machine for what
 
-| Step                                                                  |             Linux             |                Windows                |
-| :-------------------------------------------------------------------- | :---------------------------: | :------------------------------------: |
-| Inventory, dataset, parse runs, scoring, MLflow, `annotation tasks` |              yes              | yes (parsing is faster on the GPU box) |
+| Step                                                                            |             Linux             |                Windows                |
+| :------------------------------------------------------------------------------ | :---------------------------: | :------------------------------------: |
+| Inventory, dataset, parse runs, scoring, MLflow, `annotation tasks`           |              yes              | yes (parsing is faster on the GPU box) |
 | `annotation correct`, `upload`, `pull`, `where`, `paginate`, `text` |              yes              |                  yes                  |
-| Transcribing the gold text (Claude Code)                              |              yes              |                  yes                  |
-| `annotation prepare` and `annotation collect`                     |              yes              |              **no**              |
-| Correcting annotations in CVAT                                        | in the browser, from anywhere |                                        |
+| Transcribing the gold text (Claude Code)                                        |              yes              |                  yes                  |
+| `annotation prepare` and `annotation collect`                               |              yes              |              **no**              |
+| Correcting annotations in CVAT                                                  | in the browser, from anywhere |                                        |
 
 docling-eval, which `prepare` and `collect` run, does not work on Windows: it stores image references as paths,
 which Windows writes with backslashes, and then splits them on `/`. Both commands say so if run there. Every
@@ -477,6 +477,7 @@ To export by hand instead, export a task or job as **CVAT for images 1.1** (anno
 CVAT gives the gold its boxes, labels and reading order, but the text of each box comes from docling-parse, the PDF
 backend that B0 itself uses. Scored against that text, B0 would get credit for its own mistakes, and an E1 backend
 that reads the page better would lose points. That text is also sometimes plainly wrong:
+
 - side-by-side figure captions merged into both boxes
 - hidden link and chart text read into paragraphs ("(Figure 7 1w FX perfomanc - tul vs xd)")
 - words split by letter spacing ("posit ioning") or left broken at line ends ("infla- tion")
@@ -511,6 +512,7 @@ Until every box is transcribed, loading the gold warns `N of M gold boxes keep d
 docling-parse's text when scored.
 
 Conventions, in full in [gold_text.py](src/annotation/gold_text.py):
+
 - The text is what the page shows inside the box, and nothing invisible or outside the box.
 - Words broken at a line end are joined ("inflation"). A hyphenated word keeps its hyphen ("near-term"), and a
   hanging hyphen stays ("short- to medium-term").
@@ -709,13 +711,13 @@ way:
 
 Each cell shows the **gain over B0** and, below it, its 95% interval:
 
-| | |
-|---|---|
-| **Gain** | The mean of (row − B0) over the same pages, turned so that **positive is always better**. For rates it is in percentage points (pp): a loss rate going from 10% to 8% gains +2.0 pp. For time it is in % of B0's mean: −20% is 20% slower. |
-| **Green: beats B0** | The interval is above zero **and** the gain is bigger than the noise floor. |
-| **Red: worse than B0** | The same on the other side. |
-| **Grey: no clear change** | Anything else. |
-| **Blank** | That experiment does not measure the metric. |
+|                                 |                                                                                                                                                                                                                                                    |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Gain**                  | The mean of (row − B0) over the same pages, turned so that **positive is always better**. For rates it is in percentage points (pp): a loss rate going from 10% to 8% gains +2.0 pp. For time it is in % of B0's mean: −20% is 20% slower. |
+| **Green: beats B0**       | The interval is above zero **and** the gain is bigger than the noise floor.                                                                                                                                                                  |
+| **Red: worse than B0**    | The same on the other side.                                                                                                                                                                                                                        |
+| **Grey: no clear change** | Anything else.                                                                                                                                                                                                                                     |
+| **Blank**                 | That experiment does not measure the metric.                                                                                                                                                                                                       |
 
 The **noise floor** is how far B0's own re-run (E0) strays from B0: per metric, the largest end of E0's interval.
 It is set by `noise: E0` in the spec. A gain inside it could be run-to-run noise, so it stays grey even if its
@@ -863,7 +865,7 @@ Without the file, comparisons are over all pages only, and `experiments log` say
 | `cvat-sdk is not installed`                                   | Run `upload`, `pull` and `where` with `uv run --with cvat-sdk==2.84.0 python -m annotation ...`     |
 | `pull` reports a document as open after you completed its job | Another of its pages is in a job still open: `annotation where <hash>` shows each page's job state        |
 | `document ... appears twice` (scoring)                        | An earlier collect left files behind: delete `data/annotation/gold/` and run `annotation collect` again |
-| `N of M gold boxes keep docling-parse text`                   | Run `annotation text` and transcribe the boxes it lists (section 4, "Transcribe the gold text")       |
+| `N of M gold boxes keep docling-parse text`                   | Run `annotation text` and transcribe the boxes it lists (section 4, "Transcribe the gold text")           |
 | `no GPU has 50% of its memory free`                           | Wait, lower `--min-free`, or pass `--gpus`                                                              |
 | `holds a run with other settings`                             | A config changed under an existing directory; see section 11                                                |
 | `... has no option ...` (at parse time)                       | A wrong option path under `overrides:` in the spec                                                        |
