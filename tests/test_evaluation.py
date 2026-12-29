@@ -9,13 +9,17 @@ from docling_core.types.doc import (
     ContentLayer,
     DocItemLabel,
     DoclingDocument,
+    PictureClassificationMetaField,
+    PictureMeta,
     ProvenanceItem,
     Size,
     TableCell,
     TableData,
 )
+from docling_core.types.doc.items.picture.meta import PictureClassificationPrediction
 
 from evaluation import (
+    chart_classification,
     compare,
     compare_runs,
     dropped_text_rate,
@@ -148,6 +152,28 @@ def test_layout_f1_scores_a_gold_title_as_a_section_header() -> None:
     gold = _boxed((DocItemLabel.TITLE, (0, 0, 50, 10)))
     run = _boxed((DocItemLabel.SECTION_HEADER, (0, 0, 50, 10)))  # Docling relabels every title
     assert layout_f1(gold, run, 1) == {'f1.section_header': 1.0, 'f1': 1.0}
+
+
+def _pictures(*classes: str | None) -> DoclingDocument:
+    """A one-page document with a picture per class, side by side; None leaves the picture unclassified."""
+    doc = DoclingDocument(name='d')
+    doc.add_page(page_no=1, size=Size(width=100, height=100))
+    for i, class_name in enumerate(classes):
+        box = BoundingBox(l=i * 20, t=0, r=i * 20 + 10, b=10, coord_origin='TOPLEFT')
+        picture = doc.add_picture(prov=ProvenanceItem(page_no=1, bbox=box, charspan=(0, 0)))
+        if class_name:
+            prediction = PictureClassificationPrediction(class_name=class_name, confidence=0.9)
+            picture.meta = PictureMeta(classification=PictureClassificationMetaField(predictions=[prediction]))
+    return doc
+
+
+def test_chart_classification_scores_the_chart_call_on_matched_pictures() -> None:
+    gold = _pictures('chart', 'chart', 'logo', 'infographic')
+    run = _pictures('bar_chart', 'logo', 'icon', 'line_chart')  # one chart missed, an infographic called a chart
+    assert chart_classification(gold, run, 1) == {'chart_precision': 0.5, 'chart_recall': 0.5}
+    unclassified = chart_classification(gold, _pictures(None, None, None, None), 1)  # every picture is a chart
+    assert unclassified == {'chart_precision': 0.5, 'chart_recall': 1.0}
+    assert math.isnan(chart_classification(gold, _pictures(), 1)['chart_recall'])  # no picture matched
 
 
 def test_label_confusions_say_where_body_text_went() -> None:

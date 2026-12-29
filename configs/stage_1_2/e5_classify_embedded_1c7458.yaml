@@ -1,0 +1,14 @@
+name: e5_classify_embedded_1c7458
+input:
+  directory: storage
+  manifest: data/annotation/manifest.txt
+output: outputs/stage_1_2/e5_classify_embedded_1c7458
+parser:
+  name: docling
+  options:
+    layout_model: layout_heron_default
+    do_ocr: false
+    images_scale: 2.0
+    picture_images: true
+    classify_pictures: true
+    use_embedded_picture_images: true

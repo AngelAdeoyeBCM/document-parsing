@@ -1,0 +1,298 @@
+# Stage 1.2 experiment suite: OCR and chart classification, reviewed in MLflow like Stage 1.1.
+#   uv run python -m experiments configs configs/experiments/stage_1_2.yaml E1   # write run configs
+#   uv run python -m experiments run configs/experiments/stage_1_2.yaml E1       # parse them, one run per free GPU
+#   uv run python -m experiments log configs/experiments/stage_1_2.yaml E1       # score, compare, log
+# The first `log` after this stage's metrics were added needs `--rescore`, so B0 and pypdf get the new columns.
+# Every experiment changes levers on B0 (OCR off), so each OCR row reads as the gain or cost of OCR itself. Swap
+# `base_config` for Stage 1.1's E5 winner once it is chosen; the variants then build on it unchanged.
+# No noise experiment: Stage 1.1's E0 found B0 deterministic, so any interval clear of zero counts.
+stage: '1.2'
+title: OCR and chart classification
+aim: >-
+  Find out whether OCR improves the text Docling extracts from our born-digital research PDFs, and which engine,
+  mode and settings give the best text for the time; and whether Docling's picture classifier tells charts from
+  logos, photos and other pictures well enough to send only charts on to chart-to-data. Everything else is held at
+  B0. Every sampled document has an embedded text layer, so OCR can only add text the layer lacks (rasterised
+  charts and scanned inserts, glyphs drawn as outlines) or replace text it garbles.
+hypothesis: >-
+  OCR adds little to born-digital pages and costs time: in its default mode Docling OCRs only layout regions with
+  no usable text layer, mostly charts, so the new text lands in pictures and the body barely changes. Full-page OCR
+  reads worse than the text layer. The picture classifier calls charts reliably, so a chart filter can drop logos
+  and photos without losing charts.
+conclusion: ''
+targets:
+  A: Clean text (everything the parser read)
+  B: Pre-cleaning (non-body text removed before serialization)
+  C: Body text (what the serializer keeps, the end result)
+  D: Pictures (which pictures are charts)
+base_config: configs/docling_b0.yaml      # B0: Docling defaults except do_ocr=false; already parsed for Stage 1.1
+references: [configs/pypdf_default.yaml]  # P0: pypdf full page text, in every table
+output: outputs/stage_1_2                 # variant runs: <output>/<id>_<variant>_<settings hash>
+configs: configs/stage_1_2                # generated run configs
+split: screen
+strata: data/strata.csv
+
+# The gold text comes from the PDF text layer, so text only OCR can read (inside raster charts, outlined glyphs) is
+# not in the gold: gold metrics cannot credit OCR for it. New text rate shows how much OCR adds; garble rate, broken-
+# word leak and the visualizer show whether it reads it right.
+metrics:
+  extracted.new_text_rate:
+    label: New text rate
+    target: A
+    better: higher
+    description: >-
+      Share of extracted words the text layer (pypdf) does not hold: text OCR read from images or outlined glyphs,
+      or misread. Near 0 without OCR.
+    why: The only measure of what OCR adds, as the gold has no text the text layer lacks. Read with garble rate.
+  extracted.garble_rate:
+    label: Garble rate
+    target: A
+    description: >-
+      Share of words with U+FFFD, (cid:n), private-use or control characters, unexpanded ligatures (ﬁ) or detached
+      diacritics, in all output text.
+    why: OCR misreads that produce broken characters, or text-layer garbling OCR replaces.
+  extracted.garble_rate.picture_text:
+    label: Garble rate, picture text
+    target: A
+    description: Garble rate of the text inside pictures (chart axis labels, legends, data labels).
+    why: Where OCR mostly reads in the default mode; its misreads show here first.
+  extracted.garble_rate_clean_docs:
+    label: Garble rate, clean documents
+    target: A
+    description: Garble rate without the garbled documents (mean page garble rate of 1% or more).
+    why: Whether OCR adds garbling to documents whose text layer reads cleanly.
+  extracted.garbled_doc_pages:
+    label: Pages in garbled documents
+    target: A
+    description: Share of pages in documents with a mean page garble rate of 1% or more.
+    why: Whether OCR repairs the documents docling-parse garbles (two DB notes in Stage 1.1).
+  extracted.dropped_text_rate:
+    label: Dropped-text rate
+    target: A
+    description: Share of text-layer words (pypdf) that appear in no output item.
+    why: Full-page OCR replaces the text layer, so text it fails to read is dropped here.
+  extracted.loss:
+    label: Full-text loss
+    target: A
+    gold: true
+    description: Share of gold full-page words missing from all output text (1 − word recall).
+    why: The same as dropped text, against the hand-checked gold.
+  layout.f1:
+    label: Layout F1
+    target: B
+    better: higher
+    gold: true
+    description: Mean over labels of box F1 against the gold boxes (same label, IoU ≥ 0.5).
+    why: OCR cells feed the layout postprocessing, so OCR can move boxes and labels.
+  layout.kept_out.picture:
+    label: Chart and picture text kept out
+    target: B
+    better: higher
+    gold: true
+    description: Share of gold words inside pictures not in the body output.
+    why: OCR'd chart text must stay in its picture, not spill into the body.
+  layout.f1.picture:
+    label: Picture box F1
+    target: D
+    better: higher
+    gold: true
+    description: Box F1 of pictures against the gold pictures (IoU ≥ 0.5).
+    why: Only pictures whose box matches a gold picture are scored for chart classification.
+  layout.chart_precision:
+    label: Chart precision
+    target: D
+    better: higher
+    gold: true
+    description: >-
+      Of the matched pictures the run calls a chart, the share the gold types as a chart (not a logo, infographic
+      or other picture). A picture is a chart when its top class is in CHART_CLASSES or it has no class, so B0 calls
+      every picture a chart and scores the share of charts among pictures.
+    why: Logos, icons and photos sent to chart-to-data waste its time and add nonsense.
+  layout.chart_recall:
+    label: Chart recall
+    target: D
+    better: higher
+    gold: true
+    description: Share of the matched gold charts the run calls a chart. 1 for B0, which calls every picture a chart.
+    why: A chart called something else is dropped by the chart filter and its data lost.
+  body.f1:
+    label: Body text F1
+    target: C
+    better: higher
+    gold: true
+    description: Harmonic mean of body word precision (1 − leak) and recall (1 − loss).
+    why: The end result; OCR should not move it unless it changes what lands in the body.
+  body.loss:
+    label: Loss rate
+    target: C
+    gold: true
+    description: Share of gold body words missing from the body output (1 − word recall).
+    why: Body text OCR misread or full-page OCR failed to read.
+  body.leak_other:
+    label: Broken-word leak
+    target: C
+    gold: true
+    description: Body leak the gold page does not hold at all (merged, split or garbled words).
+    why: OCR misreads that reach the body.
+  seconds_per_page:
+    label: Time per page
+    unit: seconds
+    description: Parse seconds per page on the run's device (GPU for Docling), picture classification included.
+    why: OCR and enrichment are the slowest stages; the gain must justify the cost at corpus scale.
+
+experiments:
+  - id: E1
+    title: OCR engine
+    control: base
+    pipeline_stage: OCR
+    target: A, C
+    question: >-
+      Does OCR add text the text layer lacks without garbling it or leaking it into the body, and which engine
+      reads best for the time?
+    notes: >-
+      Default mode (PDF-aware layout regions): OCR reads only layout regions over a bitmap, without text-layer
+      characters, or with shapes the text layer does not account for (glyphs drawn as outlines), and the text
+      layer wins where both read a region. Left out: nemotron, which runs only from .venv-nemotron (Python 3.12 and
+      CUDA 13), and auto, which picks one of these by machine. tesserocr needs Tesseract language data
+      (TESSDATA_PREFIX, or tessdata_path).
+    variants:
+      rapidocr: {do_ocr: true, ocr_engine: rapidocr}  # PP-OCRv6 small on the torch backend, so on the GPU
+      rapidocr_onnx: {do_ocr: true, ocr_engine: rapidocr, rapidocr_backend: onnxruntime}  # Docling's default; CPU here
+      easyocr: {do_ocr: true, ocr_engine: easyocr}
+      tesserocr: {do_ocr: true, ocr_engine: tesserocr}
+    metrics:
+      - extracted.new_text_rate
+      - extracted.garble_rate
+      - extracted.garble_rate.picture_text
+      - layout.kept_out.picture
+      - body.leak_other
+      - body.loss
+      - seconds_per_page
+    winner: null
+
+  - id: E2
+    title: OCR mode
+    control: base
+    pipeline_stage: OCR
+    target: A, C
+    question: >-
+      Which regions should OCR read: only those without a usable text layer (default), every layout region with
+      OCR text preferred, or the whole page in place of the text layer?
+    notes: >-
+      RapidOCR throughout; if E1 picks another engine, set it here before parsing. Full-page OCR drops the text
+      layer's visible text, so it is the direct test of OCR text against the text layer.
+    variants:
+      pdf_aware: {from: E1.rapidocr}
+      layout_regions: {do_ocr: true, ocr_engine: rapidocr, ocr_mode: layout_regions}
+      full_page: {do_ocr: true, ocr_engine: rapidocr, ocr_mode: full_page}
+    metrics:
+      - extracted.new_text_rate
+      - extracted.garble_rate
+      - extracted.dropped_text_rate
+      - extracted.loss
+      - layout.f1
+      - body.f1
+      - body.leak_other
+      - seconds_per_page
+    winner: null
+
+  - id: E3
+    title: Broken text layers
+    control: base
+    pipeline_stage: OCR
+    target: A
+    question: >-
+      Does OCR repair the documents docling-parse garbles? replace_broken_text_layer re-reads a page whose text
+      layer Docling finds broken with full-page OCR; force_backend_text takes each element's text from the PDF
+      inside its box instead of from the merged text and OCR cells.
+    notes: >-
+      Stage 1.1 traced the garbling to docling-parse's font decoding, not to broken text layers (pypdfium2 reads the
+      same documents cleanly), so Docling's broken-layer check may not flag those pages; this measures whether it
+      does. force_backend_text drops text only OCR read, so expect its new text rate near B0's.
+    variants:
+      ocr: {from: E1.rapidocr}
+      replace_broken: {do_ocr: true, ocr_engine: rapidocr, replace_broken_text_layer: true}
+      force_backend_text: {do_ocr: true, ocr_engine: rapidocr, overrides: {force_backend_text: true}}
+    metrics:
+      - extracted.garble_rate
+      - extracted.garble_rate_clean_docs
+      - extracted.garbled_doc_pages
+      - extracted.new_text_rate
+      - extracted.loss
+      - seconds_per_page
+    winner: null
+
+  - id: E4
+    title: RapidOCR settings
+    control: base
+    pipeline_stage: OCR
+    target: A
+    question: Do model size, render scale, detection threshold, orientation or language read the OCR'd text better?
+    notes: >-
+      Each variant changes one RapidOCR setting from E1's rapidocr (small model, scale 3 = 216 dpi, text score 0.5,
+      no direction classifier, Chinese and English recogniser). If E1 picks another engine, swap these for its
+      settings (easyocr: confidence_threshold, recog_network; tesserocr: psm). The latin recogniser covers accented
+      names (Türkiye) but runs PP-OCRv4 on the torch backend.
+    variants:
+      small: {from: E1.rapidocr}
+      tiny: {do_ocr: true, ocr_engine: rapidocr, rapidocr_model_size: tiny}
+      medium: {do_ocr: true, ocr_engine: rapidocr, rapidocr_model_size: medium}
+      scale_2: {do_ocr: true, ocr_engine: rapidocr, overrides: {ocr_options.scale: 2.0}}  # 144 dpi
+      scale_4: {do_ocr: true, ocr_engine: rapidocr, overrides: {ocr_options.scale: 4.0}}  # 288 dpi
+      text_score_03: {do_ocr: true, ocr_engine: rapidocr, overrides: {ocr_options.text_score: 0.3}}
+      direction_cls: {do_ocr: true, ocr_engine: rapidocr, rapidocr_use_cls: true}  # can flip '99%' into '%66'
+      orientation: {do_ocr: true, ocr_engine: rapidocr, overrides: {ocr_options.detect_orientation: true}}
+      latin: {do_ocr: true, ocr_engine: rapidocr, ocr_lang: latin}
+    metrics:
+      - extracted.new_text_rate
+      - extracted.garble_rate
+      - extracted.garble_rate.picture_text
+      - body.leak_other
+      - seconds_per_page
+    winner: null
+
+  - id: E5
+    title: Chart classification
+    control: base
+    pipeline_stage: Image
+    target: D
+    question: >-
+      Does Docling's picture classifier tell charts from logos, photos and other pictures, so a chart filter can keep
+      only charts?
+    notes: >-
+      DocumentFigureClassifier v2.5, the only classifier Docling 2.153 ships. A picture is a chart when its top class
+      is in CHART_CLASSES (src/parsing/postprocess/pictures.py), the rule chart_filter applies; gold types are chart,
+      infographic, logo and other, and infographics count as not charts. Only pictures whose box matches a gold
+      picture are scored, so box errors show in picture box F1 instead. classify crops the page at 2x for the
+      classifier; classify_embedded gives it the PDF's own bitmap where a picture is a single image (photos, logos,
+      raster charts), and a 2x crop otherwise. Chart-to-table extraction (extract_charts) is a later stage.
+    variants:
+      classify: {classify_pictures: true}
+      classify_embedded: {classify_pictures: true, picture_images: true, images_scale: 2.0, use_embedded_picture_images: true}
+    metrics: [layout.chart_precision, layout.chart_recall, layout.f1.picture, seconds_per_page]
+    winner: null
+
+  - id: E6
+    title: Combine
+    control: base
+    pipeline_stage: Combine
+    target: A, B, C, D
+    question: Do the OCR settings that beat B0 add up, and does chart classification change with OCR on?
+    notes: Fill in once E1–E5 are reviewed, listing the levers each variant combines on B0.
+    variants: {}
+    metrics: [extracted.new_text_rate, extracted.garble_rate, body.f1, body.leak_other, layout.chart_precision, layout.chart_recall, seconds_per_page]
+    winner: null
+
+  - id: E7
+    title: Validate
+    control: base
+    pipeline_stage: Validate
+    target: A, B, C, D
+    question: Do the winner and runner-up hold on the 20 held-out documents?
+    notes: >-
+      Reuses runs already parsed, scored on the held-out split against B0; list them as
+      `<name>: {from: <experiment id>.<variant>}`.
+    split: holdout
+    variants: {}
+    metrics: [extracted.new_text_rate, extracted.garble_rate, body.f1, body.leak_other, layout.chart_precision, layout.chart_recall, seconds_per_page]
+    winner: null

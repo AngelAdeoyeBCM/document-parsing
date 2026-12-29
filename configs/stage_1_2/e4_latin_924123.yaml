@@ -1,0 +1,14 @@
+name: e4_latin_924123
+input:
+  directory: storage
+  manifest: data/annotation/manifest.txt
+output: outputs/stage_1_2/e4_latin_924123
+parser:
+  name: docling
+  options:
+    layout_model: layout_heron_default
+    do_ocr: true
+    images_scale: 1.0
+    picture_images: false
+    ocr_engine: rapidocr
+    ocr_lang: latin

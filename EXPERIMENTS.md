@@ -793,6 +793,21 @@ uv run python -m experiments log configs/experiments/stage_1_1.yaml E6
 If the winner's gain over B0 holds here, it is real. If it shrinks to nothing, or the runner-up overtakes it, prefer
 the simpler or cheaper option.
 
+### Stage 1.2: OCR and chart classification
+
+[configs/experiments/stage_1_2.yaml](configs/experiments/stage_1_2.yaml) runs the same way on the same dataset and
+gold. E1–E4 turn OCR on over B0 (engine, mode, broken text layers, RapidOCR settings). E5 turns on Docling's
+picture classifier and scores which pictures it calls charts against the gold picture types. Its first `log` needs
+`--rescore`, so B0 and pypdf get the new `extracted.new_text_rate` and `layout.chart_*` columns:
+
+```bash
+uv run python -m experiments run configs/experiments/stage_1_2.yaml E1 E5
+uv run python -m experiments log configs/experiments/stage_1_2.yaml E1 E5 --rescore
+```
+
+The gold text comes from the text layer, so text that only OCR can read is not in it. Judge OCR by the new text
+rate with garble rate and broken-word leak beside it, and look at the new text in the visualizer.
+
 ## 9. Inspecting runs
 
 An interactive page per document, with every box drawn over the page:

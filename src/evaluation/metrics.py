@@ -3,7 +3,8 @@
 A. Text quality, on everything the parser extracted: garble rate and dropped text against the pypdf text layer
 need no gold; ``gold_metrics`` on the 'extracted' serialization gives word loss against the gold full-page text.
 B. Layout, on the labels: ``layout_f1`` matches labelled boxes against the gold boxes, and ``label_confusions``
-says which labels body text leaked from or was lost to.
+says which labels body text leaked from or was lost to; ``chart_classification`` scores the run's chart or not-chart
+call on the pictures it shares with the gold.
 C. Serializer, on the body text: ``gold_metrics`` scores loss, leak, separation and order gap against the gold
 document serialized the same way.
 Words are compared as multisets after the same normalisation, so order only enters order gap, which looks only at
@@ -19,9 +20,10 @@ import unicodedata
 from collections import Counter
 from collections.abc import Mapping
 
-from docling_core.types.doc import BoundingBox, ContentLayer, DocItem, DoclingDocument
+from docling_core.types.doc import BoundingBox, ContentLayer, DocItem, DoclingDocument, PictureItem
 
 from parsing.core import PICTURE_TEXT
+from parsing.postprocess.pictures import CHART_CLASSES, picture_class
 
 _WORD = re.compile(r'[^\W_]+')
 _HYPHEN_BREAK = re.compile(r'(?<=[^\W\d_])-\r?\n\s*(?=[^\W\d_])')  # 'eco-\nnomic', not '2024-\n25'
@@ -111,8 +113,31 @@ def layout_f1(gold: DoclingDocument, run: DoclingDocument, page: int) -> dict[st
     scores = {}
     for label in sorted(set(expected) | set(found)):
         want, got = expected.get(label, []), found.get(label, [])
-        scores[f'f1.{label}'] = 2 * _matches(want, got) / (len(want) + len(got))
+        scores[f'f1.{label}'] = 2 * len(_matches(want, got)) / (len(want) + len(got))
     return scores | {'f1': statistics.fmean(scores.values())} if scores else {}
+
+
+def chart_classification(gold: DoclingDocument, run: DoclingDocument, page: int) -> dict[str, float]:
+    """How well the run tells charts from other pictures, on its pictures that match a gold picture (IoU >= 0.5).
+
+    ``chart_recall``: share of the matched gold charts the run calls a chart. ``chart_precision``: share of the
+    matched pictures the run calls a chart that are gold charts (not logos, infographics or other pictures). The run
+    calls a picture a chart when its top class is in ``CHART_CLASSES`` or it has no class, as ``ChartFilter`` keeps
+    it, so a run without picture classification calls every picture a chart.
+    """
+    expected, found = _pictures(gold, page), _pictures(run, page)
+    calls = []  # (gold chart?, run chart?) per matched picture
+    for i, j in _matches([box for box, _ in expected], [box for box, _ in found]):
+        gold_class, run_class = expected[i][1], found[j][1]
+        calls.append(
+            (gold_class is not None and gold_class[0] == 'chart', run_class is None or run_class[0] in CHART_CLASSES)
+        )
+    hits = sum(gold_chart and run_chart for gold_chart, run_chart in calls)
+    gold_charts, run_charts = sum(g for g, _ in calls), sum(r for _, r in calls)
+    return {
+        'chart_precision': hits / run_charts if run_charts else math.nan,
+        'chart_recall': hits / gold_charts if gold_charts else math.nan,
+    }
 
 
 def label_confusions(
@@ -147,26 +172,38 @@ def label_confusions(
 def _boxes(doc: DoclingDocument, page: int) -> dict[str, list[BoundingBox]]:
     """The page's item boxes by label, top-left origin, scaled to a unit page so documents whose page sizes are in
     different units (PDF points, image pixels) still compare; items nested in pictures are not visited."""
-    if page not in doc.pages:
-        return {}
-    size = doc.pages[page].size
     boxes: dict[str, list[BoundingBox]] = {}
-    for item, _ in doc.iterate_items(page_no=page, included_content_layers=set(ContentLayer)):
-        if isinstance(item, DocItem):
-            for prov in item.prov:
-                if prov.page_no == page:
-                    box = prov.bbox.to_top_left_origin(size.height).normalized(size)
-                    label = LAYOUT_ALIASES.get(item.label.value, item.label.value)
-                    boxes.setdefault(label, []).append(box)
+    for item, box in _items(doc, page):
+        boxes.setdefault(LAYOUT_ALIASES.get(item.label.value, item.label.value), []).append(box)
     return boxes
 
 
-def _matches(expected: list[BoundingBox], found: list[BoundingBox]) -> int:
-    """Greedy one-to-one matches at IoU >= ``IOU_MATCH``, highest IoU first."""
+def _pictures(doc: DoclingDocument, page: int) -> list[tuple[BoundingBox, tuple[str, float] | None]]:
+    """The page's top-level picture boxes, as ``_boxes`` gives them, with each picture's top class."""
+    return [(box, picture_class(item)) for item, box in _items(doc, page) if isinstance(item, PictureItem)]
+
+
+def _items(doc: DoclingDocument, page: int) -> list[tuple[DocItem, BoundingBox]]:
+    """The page's items and their boxes, top-left origin on a unit page; items nested in pictures are not visited."""
+    if page not in doc.pages:
+        return []
+    size = doc.pages[page].size
+    return [
+        (item, prov.bbox.to_top_left_origin(size.height).normalized(size))
+        for item, _ in doc.iterate_items(page_no=page, included_content_layers=set(ContentLayer))
+        if isinstance(item, DocItem)
+        for prov in item.prov
+        if prov.page_no == page
+    ]
+
+
+def _matches(expected: list[BoundingBox], found: list[BoundingBox]) -> list[tuple[int, int]]:
+    """Greedy one-to-one matches at IoU >= ``IOU_MATCH``, highest IoU first: (expected index, found index) pairs."""
     pairs = sorted(
         ((a.intersection_over_union(b), i, j) for i, a in enumerate(expected) for j, b in enumerate(found)),
         reverse=True,
     )
+    matched: list[tuple[int, int]] = []
     taken_expected: set[int] = set()
     taken_found: set[int] = set()
     for iou, i, j in pairs:
@@ -175,7 +212,8 @@ def _matches(expected: list[BoundingBox], found: list[BoundingBox]) -> int:
         if i not in taken_expected and j not in taken_found:
             taken_expected.add(i)
             taken_found.add(j)
-    return len(taken_expected)
+            matched.append((i, j))
+    return matched
 
 
 def _recall(expected: Counter[str], produced: Counter[str]) -> float:

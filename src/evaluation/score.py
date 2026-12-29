@@ -7,11 +7,13 @@ A. Text quality is measured on the 'extracted' serialization (everything the par
 kind (``extracted.garble_rate.caption``, ``.page_footer``, ``.picture_text``, ...) to show where garbling comes from;
 a few broken documents dominate the mean, so ``extracted.garbled_doc_pages`` flags the pages of documents with a mean
 garble rate of ``GARBLED_DOCUMENT`` or more and ``extracted.garble_rate_clean_docs`` is the garble rate without them.
-On gold pages ``extracted.loss`` is the word loss against the gold full-page text.
+``extracted.new_text_rate`` is the share of extracted words the text layer does not hold: text OCR read from images,
+or misread. On gold pages ``extracted.loss`` is the word loss against the gold full-page text.
 B. Pre-cleaning: ``extracted.routed_out``, on every page, is the share of extracted words the body leaves out. On gold
 pages: ``layout.f1`` (and ``layout.f1.<label>``) from the labelled boxes, the targeted confusions
 ``layout.leak_from.<group>`` and ``layout.loss_to.<group>``, and ``layout.kept_out.<group>``, the share of the gold
-tables, picture text, captions, footnotes or furniture kept out of the body.
+tables, picture text, captions, footnotes or furniture kept out of the body; ``layout.chart_precision`` and
+``layout.chart_recall`` score which pictures the run calls charts against the gold picture types.
 C. Serializer: each serialization scored against gold (``parsing.core.SERIALIZATIONS``) gets columns prefixed with
 its name, e.g. ``body.loss``, ``body.f1``.
 """
@@ -33,6 +35,7 @@ from pipeline import RunManifest
 
 from .metrics import (
     CONFUSION_GROUPS,
+    chart_classification,
     dropped_text_rate,
     garble_rate,
     gold_metrics,
@@ -100,6 +103,7 @@ def evaluate_run(
                 'pypdf_seconds_per_page': pypdf_seconds,  # the inventory's pypdf pass over the same pages
                 'extracted.garble_rate': garble_rate(output),
                 'extracted.dropped_text_rate': dropped_text_rate(output, reference[number - 1]),
+                'extracted.new_text_rate': dropped_text_rate(reference[number - 1], output),  # e.g. read by OCR
                 'extracted.routed_out': routed_out(output, text['body'].get(number, '')),
             }
             for kind, by_page in elements.items():
@@ -110,7 +114,9 @@ def evaluate_run(
                 full = gold_metrics(truth['extracted'].get(number, ''), '', output)
                 if full:
                     row['extracted.loss'] = full['loss']
-                layout = layout_f1(truth['document'], parsed.document, number) | label_confusions(
+                layout = layout_f1(truth['document'], parsed.document, number)
+                layout |= chart_classification(truth['document'], parsed.document, number)
+                layout |= label_confusions(
                     truth['body'].get(number, ''),
                     _groups(truth['elements'], number),
                     text['body'].get(number, ''),

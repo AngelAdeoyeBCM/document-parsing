@@ -1,0 +1,15 @@
+name: e3_force_backend_text_de657e
+input:
+  directory: storage
+  manifest: data/annotation/manifest.txt
+output: outputs/stage_1_2/e3_force_backend_text_de657e
+parser:
+  name: docling
+  options:
+    layout_model: layout_heron_default
+    do_ocr: true
+    images_scale: 1.0
+    picture_images: false
+    ocr_engine: rapidocr
+    overrides:
+      force_backend_text: true

@@ -1,0 +1,14 @@
+name: e4_medium_58fbfa
+input:
+  directory: storage
+  manifest: data/annotation/manifest.txt
+output: outputs/stage_1_2/e4_medium_58fbfa
+parser:
+  name: docling
+  options:
+    layout_model: layout_heron_default
+    do_ocr: true
+    images_scale: 1.0
+    picture_images: false
+    ocr_engine: rapidocr
+    rapidocr_model_size: medium

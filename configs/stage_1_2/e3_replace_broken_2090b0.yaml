@@ -1,0 +1,14 @@
+name: e3_replace_broken_2090b0
+input:
+  directory: storage
+  manifest: data/annotation/manifest.txt
+output: outputs/stage_1_2/e3_replace_broken_2090b0
+parser:
+  name: docling
+  options:
+    layout_model: layout_heron_default
+    do_ocr: true
+    images_scale: 1.0
+    picture_images: false
+    ocr_engine: rapidocr
+    replace_broken_text_layer: true
