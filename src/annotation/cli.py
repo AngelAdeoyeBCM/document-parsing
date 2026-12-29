@@ -219,6 +219,8 @@ def _pull(args: argparse.Namespace) -> int:
     with _client(args) as client:
         finished, open_ = pull(workspace.cvat, client, args.project, args.include_open)
     logger.info('%d documents pulled, %d left out: %s', len(finished), len(open_), workspace.zips / PULLED)
+    if open_:
+        logger.info('left out (a page not in a completed job; see `annotation where`): %s', ', '.join(open_))
     if args.include_open:
         logger.warning('this pull holds unchecked pages; pull again without --include-open before the final collect')
     others = [path.name for path in workspace.zips.glob('*.zip') if path.name != PULLED]
