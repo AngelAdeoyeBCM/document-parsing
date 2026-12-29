@@ -7,15 +7,15 @@ from functools import reduce
 from inventory import InventoryStore, PdfSource
 from parsing.parsers import get_parser
 
+from .components import build_triage
 from .config import RunConfig
 from .manifest import RunManifest
-from .routing import DEFAULT_ROUTE
-from .stages import ParseStage, Stage, WorkItem, WriteStage
+from .routing import DEFAULT_ROUTE, Router, SparseTextRoute
+from .stages import ParseStage, RouteStage, Stage, TextLayerStage, TriageStage, WorkItem, WriteStage
 
-# Disabled stages; restore these imports with them:
-# from .components import build_processor, build_triage
-# from .routing import Router, SparseTextRoute
-# from .stages import PostprocessStage, RouteStage, TextLayerStage, TriageStage
+# Disabled PostprocessStage; restore these imports with it:
+# from .components import build_processor
+# from .stages import PostprocessStage
 
 logger = logging.getLogger(__name__)
 
@@ -28,20 +28,33 @@ class Pipeline:
         self.manifest = manifest
 
     @classmethod
-    def from_config(cls, config: RunConfig, store: InventoryStore | None = None) -> Pipeline:
-        """``store`` supplies stored text layers and triage verdicts to the disabled text-layer and triage stages."""
-        if config.triage or config.routes or config.postprocess:
-            raise ValueError(
-                f'{config.name}: triage, routes and postprocess stages are disabled (commented out in pipeline/stages.py)'
+    def from_config(
+        cls, config: RunConfig, store: InventoryStore | None = None, *, keep_skipped_text: bool = False
+    ) -> Pipeline:
+        """``store`` optionally supplies stored text layers and triage verdicts; without it both are computed inline.
+
+        ``keep_skipped_text`` keeps the text of pages triage skipped on each item, for inspection; production leaves it
+        off, so that text goes no further than triage.
+        """
+        if config.postprocess:
+            raise ValueError(f'{config.name}: the postprocess stage is disabled (commented out in pipeline/stages.py)')
+        stages: list[Stage] = [TextLayerStage(store)] if config.triage or config.routes else []
+        if config.triage:
+            triage = build_triage(config.triage)
+            stages.append(
+                TriageStage(
+                    triage.build_classifier(),
+                    triage.build_policy(),
+                    keep_skipped_text=keep_skipped_text,
+                    store=store,
+                    key=triage.key,
+                )
             )
-        stages: list[Stage] = []  # [TextLayerStage(store)] while triage or routes need page text
-        # if config.triage:
-        #     stages.append(TriageStage(build_triage(config.triage), store))
         base = config.parser
         parsers = {DEFAULT_ROUTE: get_parser(base.name, base.options)}
-        # if config.routes:
-        #     stages.append(RouteStage(Router([SparseTextRoute(r.name, r.max_chars_per_page) for r in config.routes])))
-        #     parsers |= {r.name: get_parser(base.name, {**base.options, **r.options}) for r in config.routes}
+        if config.routes:
+            stages.append(RouteStage(Router([SparseTextRoute(r.name, r.max_chars_per_page) for r in config.routes])))
+            parsers |= {r.name: get_parser(base.name, {**base.options, **r.options}) for r in config.routes}
         stages.append(ParseStage(parsers))
         # if config.postprocess:
         #     stages.append(PostprocessStage([build_processor(spec) for spec in config.postprocess]))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 import time
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass
@@ -13,6 +14,9 @@ from docling_core.types.doc import DoclingDocument
 from inventory import PdfSource
 
 from ..core import ParsedDocument, ParserInfo
+
+PageRange = tuple[int, int]  # first and last page, 1-based and inclusive, as Docling's page_range
+ALL_PAGES: PageRange = (1, sys.maxsize)  # Docling's DEFAULT_PAGE_RANGE
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,16 +38,16 @@ class Parser(ABC):
         self.config = config
         self.info = ParserInfo(self.name, metadata.version(self.package), MappingProxyType(asdict(config)))
 
-    def parse(self, source: PdfSource, pdf: Path | None = None) -> ParsedDocument:
-        """Convert ``pdf``, by default the source PDF itself, as the document of ``source``.
+    def parse(self, source: PdfSource, page_range: PageRange = ALL_PAGES) -> ParsedDocument:
+        """Convert the source PDF's pages in ``page_range`` (1-based, inclusive); they keep their source numbers.
 
-        A caller that drops trailing pages (tail triage) passes the truncated copy instead: the pages kept are the
-        leading ones, so they keep their source page numbers. Only the conversion is timed.
+        Tail triage passes ``(1, last_kept)``, so skipped pages are never read by the models. Only the conversion is
+        timed.
         """
         start = time.perf_counter()
-        document = self._convert(pdf or source.path)
+        document = self._convert(source.path, page_range)
         return ParsedDocument(source=source, parser=self.info, document=document, seconds=time.perf_counter() - start)
 
     @abstractmethod
-    def _convert(self, path: Path) -> DoclingDocument:
-        """Every page of the PDF at ``path`` as a DoclingDocument."""
+    def _convert(self, path: Path, page_range: PageRange) -> DoclingDocument:
+        """The pages in ``page_range`` of the PDF at ``path`` as a DoclingDocument, numbered as in the PDF."""

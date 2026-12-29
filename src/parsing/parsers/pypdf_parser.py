@@ -7,7 +7,7 @@ from typing import Literal
 from docling_core.types.doc import BoundingBox, CoordOrigin, DocItemLabel, DoclingDocument, ProvenanceItem, Size
 from pypdf import PageObject, PdfReader
 
-from .base import Parser, ParserConfig
+from .base import PageRange, Parser, ParserConfig
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,9 +23,10 @@ class PypdfParser(Parser):
     config_cls = PypdfConfig
     config: PypdfConfig
 
-    def _convert(self, path: Path) -> DoclingDocument:
+    def _convert(self, path: Path, page_range: PageRange) -> DoclingDocument:
         doc = DoclingDocument(name=path.stem)  # named after the file, as Docling names its documents
-        for number, page in enumerate(PdfReader(path).pages, start=1):
+        first, last = page_range
+        for number, page in enumerate(PdfReader(path).pages[first - 1 : last], start=first):
             self._add_page(doc, number, page, page.extract_text(extraction_mode=self.config.extraction_mode).strip())
         return doc
 

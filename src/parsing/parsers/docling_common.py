@@ -15,7 +15,7 @@ from docling.datamodel.base_models import InputFormat
 from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling_core.types.doc import DoclingDocument
 
-from .base import Parser, ParserConfig
+from .base import PageRange, Parser, ParserConfig
 
 logger = logging.getLogger(__name__)
 
@@ -59,5 +59,5 @@ class DoclingParser(Parser):
     def _backend(self) -> type:
         return _BACKENDS[self.config.backend]
 
-    def _convert(self, path: Path) -> DoclingDocument:
-        return self._converter.convert(path).document
+    def _convert(self, path: Path, page_range: PageRange) -> DoclingDocument:
+        return self._converter.convert(path, page_range=page_range).document

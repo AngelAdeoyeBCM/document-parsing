@@ -13,7 +13,7 @@ from docling_core.types.doc import (
 )
 from PIL import Image
 
-from inventory import PdfSource, truncate_pdf
+from inventory import PdfSource
 from parsing.parsers import get_parser
 from visualizer import (
     TOGGLES,
@@ -94,12 +94,9 @@ def test_interactive_page_links_boxes_items_and_what_is_attached() -> None:
     assert 'PDF words nested 1/4 (25%)' in page and 'class="inner-text low"' in page  # most chart text was lost
 
 
-def test_pages_skipped_by_triage_are_shown_as_skipped(make_pdf, tmp_path) -> None:
+def test_pages_skipped_by_triage_are_shown_as_skipped(make_pdf) -> None:
     source = PdfSource.from_path(make_pdf('note.pdf', [['Copper outlook 2025'], ['More analysis'], ['Disclosures']]))
-    truncated = tmp_path / 'copy' / 'note.pdf'
-    truncated.parent.mkdir()
-    truncate_pdf(source.path, {3}, truncated)  # triage skipped the tail
-    parsed = replace(get_parser('pypdf').parse(source, truncated), skipped_pages=frozenset({3}))
+    parsed = replace(get_parser('pypdf').parse(source, (1, 2)), skipped_pages=frozenset({3}))  # triage skipped the tail
     page = visualize(parsed)
 
     assert page.count('<section class="page">') == 3 and page.count('data:image/png') == 3  # every source page

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from inventory import PdfSource, truncate_pdf
+from inventory import PdfSource
 from parsing.core import ParsedDocument, ParserInfo
 from parsing.parsers import get_parser
 from parsing.parsers.docling_standard import set_options
@@ -21,14 +21,11 @@ def test_pypdf_extracts_every_page(make_pdf) -> None:
     assert parsed.seconds > 0
 
 
-def test_a_truncated_copy_is_parsed_as_its_source(make_pdf, tmp_path: Path) -> None:
+def test_a_page_range_parses_only_those_pages(make_pdf) -> None:
     source = PdfSource.from_path(make_pdf('a.pdf', [['first page'], ['second page'], ['disclosures']]))
-    truncated = tmp_path / 'copy' / 'a.pdf'
-    truncated.parent.mkdir()
-    truncate_pdf(source.path, {3}, truncated)
-    parsed = PypdfParser().parse(source, truncated)
-    assert parsed.source == source  # the source's identity and hash, not the copy's
-    assert parsed.page_numbers == [1, 2]  # the leading pages keep their numbers
+    parsed = PypdfParser().parse(source, (1, 2))
+    assert parsed.source == source
+    assert parsed.page_numbers == [1, 2]  # the pages keep their source numbers
     assert 'disclosures' not in parsed.document.export_to_text()
 
 

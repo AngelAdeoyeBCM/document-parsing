@@ -67,7 +67,7 @@ class RunManifest:
             parser={'name': parser.name, 'version': parser.version, 'config': dict(parser.config)},
             seconds=document.seconds,
             skipped_pages=sorted(document.skipped_pages),
-            triage={verdict.page: verdict.reason for verdict in item.verdicts if verdict.boilerplate},
+            triage={verdict.page: verdict.reason for verdict in item.triage.verdicts if verdict.boilerplate},
             postprocess=dict(item.notes),
             outputs=[path.name for path in item.outputs],
         )

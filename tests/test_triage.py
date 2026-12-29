@@ -74,3 +74,8 @@ def test_tail_policy_skips_one_block_to_the_end(flagged: set[int], expected: set
 
 def test_tail_policy_without_gaps_needs_a_contiguous_run() -> None:
     assert TailPolicy(keep_first=1, max_gap=0).skip(_verdicts(12, {9, 11})) == {11, 12}
+
+
+def test_tail_policy_content_range_is_the_pages_before_the_tail() -> None:
+    assert TailPolicy(keep_first=1).content_range(_verdicts(12, {9, 11})) == (1, 8)
+    assert TailPolicy(keep_first=1).content_range(_verdicts(12, set())) == (1, 12)
