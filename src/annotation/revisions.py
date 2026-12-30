@@ -66,8 +66,8 @@ The revisions in REVISIONS, in the order ``--revise all`` runs them, keep these 
 - photos: a FURNITURE LOGO that is a photo (an author's headshot: many shades of grey) is of type OTHER;
 - bar-titles: a section header right over a chart with no caption of its own (Barclays' blue bars) is its caption,
   linked to it (over a table, it is a section's heading);
-- caption-subtitles: the plain lines under a bold 'Exhibit N' title in one caption box (BofA's subtitle) are cut out
-  into a caption of their own, which chart-titles then folds into the chart;
+- caption-subtitles: the plain lines under a bold 'Exhibit N' title in one caption box are cut out into a caption of
+  their own, which chart-titles then folds into the chart; not beside BofA's blue bar, which marks the whole caption;
 - chart-titles: a chart's own title or subtitle (a caption inside its box, or just above it and over no other chart
   or table, up to FAR_TITLE above it over blank paper), under the figure's 'Exhibit N' caption, is part of the
   picture, not a caption: it is context for reading the chart; a title shared by several panels, and a table's
@@ -231,6 +231,7 @@ TEXT_PAD = 1.0  # points of blank a tight text box keeps around its characters
 MARK_GAP, MARK_GUTTER = 0.006, 0.015  # blank bands and gutters (shares of the page) that set margin marks apart
 MARK_NEAR, MARK_SIZE, MARK_WIDTH = 8, 10, 0.6  # pixels clear of other boxes, least size; widest, share of the width
 SOLID = 0.8  # share of ink over which a piece in the margin is a bar, not a mark
+BAR_REACH, BAR_BLUE = 25, 150  # pixels left of a caption a bar may stand in; least blue of a bar's pixels
 LINE_MARK, LINE_WIDTH = 0.011, 8  # a text-less mark at most this tall (share of the page) and this many times as wide
 
 
@@ -487,6 +488,13 @@ def _page_image(path: Path) -> Any:
     from PIL import Image
 
     return Image.open(path).convert('L')
+
+
+@functools.lru_cache(maxsize=4)
+def _colour_image(path: Path) -> Any:
+    from PIL import Image
+
+    return Image.open(path).convert('RGB')
 
 
 Rect = tuple[float, float, float, float]
@@ -1735,11 +1743,35 @@ def bar_titles(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
     return _count('section header titling the chart or table under it (no figure caption) to its caption', changed)
 
 
+def _bar(sheet: Sheet, box: Box) -> tuple[int, int] | None:
+    """The top and bottom of a blue bar standing just left of the box's first line (BofA's captions), or None."""
+    if sheet.image is None:
+        return None
+    image = _colour_image(sheet.image)
+
+    def blue(x: int, y: int) -> bool:
+        red, _, blue = image.getpixel((x, y))
+        return blue >= BAR_BLUE and blue - red >= BAR_BLUE // 2
+
+    middle = round((box.rect[1] + min(box.rect[3], box.rect[1] + 2 * BAR_REACH)) / 2)
+    columns = [x for x in range(max(0, round(box.rect[0]) - BAR_REACH), round(box.rect[0])) if blue(x, middle)]
+    if not columns or not 0 <= middle < image.height:
+        return None
+    top = bottom = middle
+    while top > 0 and any(blue(x, top - 1) for x in columns):
+        top -= 1
+    while bottom < image.height - 1 and any(blue(x, bottom + 1) for x in columns):
+        bottom += 1
+    return top, bottom
+
+
 def caption_subtitles(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
     page = sheet.page
     lines = read_lines(page)
     changed = 0
     for box in [b for b in page.boxes if b.label == 'caption' and CAPTION.match(b.text.strip())]:
+        if _bar(sheet, box):
+            continue  # BofA: the blue bar marks the whole caption, its subtitle included
         rows = _sheet_rows(sheet, box)
         plain = next((j for j in range(1, len(rows)) if all(row.bold <= PLAIN_ROW for row in rows[j:])), None)
         if plain is None or rows[0].bold < BOLD_ROW:

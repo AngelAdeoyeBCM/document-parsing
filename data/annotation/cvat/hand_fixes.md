@@ -5,9 +5,41 @@ Your survey answers, where a rule would guess: one-off pages. Do these in CVAT a
 
 ## H7/H8 page-1 series names and standfirsts
 
-Done by the push (revision page-one), except this one, where the kicker and title share one line:
+Done by the push (revision page-one). A kicker on the same line as the title (State Street 7e381b6b) stays one section_header with it.
 
-- [ ] 7e381b6b p1: State Street: cut the kicker out of the title box, as text  https://app.cvat.ai/tasks/2801917/jobs/4781901?frame=324
+## F1 BofA captions: the blue bar marks the whole caption
+
+The push split each into the bold "Exhibit N" line (caption) and its plain subtitle, which went into the chart box. Stretch the caption box down over the subtitle, and bring the chart box's top down below it. The cleanup pass leaves BofA captions whole now.
+
+- [ ] 1966721d p4: BofA Global Economic Viewpoint: 2 captions  https://app.cvat.ai/tasks/2801926/jobs/4781967?frame=106
+- [ ] 1966721d p5: BofA Global Economic Viewpoint: 2 captions  https://app.cvat.ai/tasks/2801926/jobs/4781967?frame=107
+- [ ] 1966721d p9: BofA Global Economic Viewpoint: 2 captions  https://app.cvat.ai/tasks/2801926/jobs/4781967?frame=111
+- [ ] 1966721d p11: BofA Global Economic Viewpoint: 2 captions  https://app.cvat.ai/tasks/2801926/jobs/4781967?frame=113
+- [ ] 1966721d p12: BofA Global Economic Viewpoint: 1 caption  https://app.cvat.ai/tasks/2801926/jobs/4781967?frame=114
+- [ ] 1966721d p13: BofA Global Economic Viewpoint: 2 captions  https://app.cvat.ai/tasks/2801926/jobs/4781967?frame=115
+- [ ] 1966721d p15: BofA Global Economic Viewpoint: 2 captions  https://app.cvat.ai/tasks/2801926/jobs/4781967?frame=117
+- [ ] 1966721d p16: BofA Global Economic Viewpoint: 2 captions  https://app.cvat.ai/tasks/2801926/jobs/4781967?frame=118
+- [ ] 1966721d p18: BofA Global Economic Viewpoint: 2 captions  https://app.cvat.ai/tasks/2801926/jobs/4781968?frame=120
+- [ ] 1966721d p22: BofA Global Economic Viewpoint: 2 captions  https://app.cvat.ai/tasks/2801926/jobs/4781968?frame=124
+- [ ] 1966721d p23: BofA Global Economic Viewpoint: 2 captions  https://app.cvat.ai/tasks/2801926/jobs/4781968?frame=125
+- [ ] 1966721d p24: BofA Global Economic Viewpoint: 1 caption  https://app.cvat.ai/tasks/2801926/jobs/4781968?frame=126
+- [ ] 1966721d p25: BofA Global Economic Viewpoint: 2 captions  https://app.cvat.ai/tasks/2801926/jobs/4781968?frame=127
+- [ ] 1966721d p26: BofA Global Economic Viewpoint: 2 captions  https://app.cvat.ai/tasks/2801926/jobs/4781968?frame=128
+- [ ] 1966721d p28: BofA Global Economic Viewpoint: 1 caption  https://app.cvat.ai/tasks/2801926/jobs/4781968?frame=130
+- [ ] 1966721d p29: BofA Global Economic Viewpoint: 4 captions  https://app.cvat.ai/tasks/2801926/jobs/4781968?frame=131
+- [ ] 1966721d p37: BofA Global Economic Viewpoint: 1 caption  https://app.cvat.ai/tasks/2801926/jobs/4781968?frame=139
+- [ ] 1966721d p44: BofA Global Economic Viewpoint: 2 captions  https://app.cvat.ai/tasks/2801926/jobs/4781969?frame=146
+- [ ] 1966721d p45: BofA Global Economic Viewpoint: 1 caption  https://app.cvat.ai/tasks/2801926/jobs/4781969?frame=147
+- [ ] 1966721d p46: BofA Global Economic Viewpoint: 2 captions  https://app.cvat.ai/tasks/2801926/jobs/4781969?frame=148
+- [ ] 1966721d p47: BofA Global Economic Viewpoint: 1 caption  https://app.cvat.ai/tasks/2801926/jobs/4781969?frame=149
+- [ ] 1966721d p48: BofA Global Economic Viewpoint: 1 caption  https://app.cvat.ai/tasks/2801926/jobs/4781969?frame=150
+- [ ] 67cd2b66 p2: BofA US Banks: 2 captions  https://app.cvat.ai/tasks/2801926/jobs/4781974?frame=254
+- [ ] 67cd2b66 p3: BofA US Banks: 4 captions  https://app.cvat.ai/tasks/2801926/jobs/4781974?frame=255
+- [ ] 67cd2b66 p4: BofA US Banks: 2 captions  https://app.cvat.ai/tasks/2801926/jobs/4781974?frame=256
+- [ ] 67cd2b66 p5: BofA US Banks: 3 captions  https://app.cvat.ai/tasks/2801926/jobs/4781974?frame=257
+- [ ] 67cd2b66 p6: BofA US Banks: 2 captions  https://app.cvat.ai/tasks/2801926/jobs/4781974?frame=258
+- [ ] 67cd2b66 p7: BofA US Banks: 4 captions  https://app.cvat.ai/tasks/2801926/jobs/4781974?frame=259
+- [ ] 2855cf81 p5: BofA Europe Economic Weekly: 2 captions  https://app.cvat.ai/tasks/2801917/jobs/4781892?frame=141
 
 ## F3 tables of contents: one document_index per list (BODY), its title a section_header
 

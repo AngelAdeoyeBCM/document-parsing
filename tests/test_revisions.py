@@ -731,18 +731,26 @@ def test_bar_titles_caption_a_chart_with_no_caption_of_its_own() -> None:
     assert _lines(sheet, 'to_caption') == [[other, caption], [chart, bar]]
 
 
-def test_caption_subtitles_cut_a_plain_subtitle_out_of_a_bold_caption(monkeypatch) -> None:
+def test_caption_subtitles_cut_a_plain_subtitle_out_of_a_bold_caption(monkeypatch, tmp_path: Path) -> None:
+    from PIL import Image, ImageDraw
+
+    image = Image.new('RGB', (800, 1000), 'white')
+    ImageDraw.Draw(image).rectangle((30, 598, 38, 628), fill=(20, 60, 200))  # BofA's blue bar beside a caption
+    image.save(tmp_path / 'page.png')
     sheet = _text(
         monkeypatch,
-        _sheet(),
+        _sheet(tmp_path / 'page.png'),
         ((50, 100, 600, 112), 'Exhibit 1: Large banks could see downside', 1.0),
         ((50, 114, 500, 126), 'EPS impact from a +120bp increase', 0.0),
         ((50, 400, 600, 412), 'Exhibit 2: Bold title', 1.0),
         ((50, 414, 600, 426), 'wrapping onto a second bold line', 0.95),
+        ((50, 600, 600, 612), 'Exhibit 3: Inflation dynamics', 1.0),
+        ((50, 614, 500, 626), 'PCE inflation measures', 0.0),
     )
     caption = _box(sheet, 'caption', (49, 99, 601, 127), 'Exhibit 1: Large banks could see downside EPS impact')
     chart = _box(sheet, 'picture', (50, 130, 600, 380), type='CHART')
     whole = _box(sheet, 'caption', (49, 399, 601, 427), 'Exhibit 2: Bold title wrapping onto a second bold line')
+    barred = _box(sheet, 'caption', (49, 599, 601, 627), 'Exhibit 3: Inflation dynamics PCE inflation measures')
     _line(sheet, 'reading_order', caption, chart, whole)
     _line(sheet, 'to_caption', chart, caption)
 
@@ -754,7 +762,7 @@ def test_caption_subtitles_cut_a_plain_subtitle_out_of_a_bold_caption(monkeypatc
         'caption',
     )
     assert sorted(boxes[1].text for boxes in _lines(sheet, 'to_caption')) == [subtitle.text, title.text]
-    assert whole in sheet.page.boxes
+    assert whole in sheet.page.boxes and barred in sheet.page.boxes
 
 
 def test_list_items_number_paragraphs_and_take_in_their_continuations() -> None:

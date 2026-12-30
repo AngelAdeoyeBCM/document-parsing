@@ -140,8 +140,9 @@ The conventions the user has settled; a revision must not break them.
   A cover designed as one image has its text boxed; the photo is an `OTHER` picture.
 - **Hidden text.** A box whose only text is invisible (set under 1pt) over blank paper is deleted. Hidden text
   inside a visible box stays; the gold drops it.
-- **Captions.** "Figure 3: …"-style lines are `caption`s. BofA's blue bar marks the caption: its bold "Exhibit N"
-  title is the caption, the plain subtitle under it the chart's own title, in the picture (`caption-subtitles`).
+- **Captions.** "Figure 3: …"-style lines are `caption`s. BofA's blue bar marks the caption: everything beside
+  it, the bold "Exhibit N" title and the plain subtitle under it, is one `caption` box, and the chart starts below
+  it. Elsewhere a plain subtitle under a bold title is the chart's own title, in the picture (`caption-subtitles`).
   A title over a chart with no "Figure N" (Barclays Market Review's blue bars) is that chart's `caption`, its box
   fitting the text (`bar-titles`). A table's subtitle, between the "Figure N" line and the
   table, is a second caption of the same table. **Every chart and table in a figure is linked** with `to_caption` to the
@@ -184,7 +185,8 @@ The conventions the user has settled; a revision must not break them.
   sit, **off the reading order**.
 - **Section headers** are all level 1: a layout model does not see levels. The document title stays a
   `section_header`, and so does the standfirst or subtitle under it on page 1; a series name or kicker over the
-  title ("Global Rates Weekly", "OIL ANALYST") is `text` in its own box. Lead-in lines ("Key findings:") and
+  title ("Global Rates Weekly", "OIL ANALYST") is `text` in its own box; one run into the title's line ("…
+  Weekly: Temporary truce") stays in the title's box. Lead-in lines ("Key findings:") and
   recurring dated sub-headings ("Week of …", "Thursday 21 May") are section headers. A running band at the top of
   each page ("ECONOMICS", "GLOBAL FOUNDATION") is a `page_header` on the reading order. A table of contents is one
   `document_index` box per list in the `BODY`, its title a separate `section_header`.
