@@ -9,6 +9,9 @@ data/*
 !data/annotation/
 data/annotation/*
 !data/annotation/gold_text.jsonl
+!data/annotation/cvat/
+data/annotation/cvat/*
+!data/annotation/cvat/hand_fixes.md
 outputs/
 probing/
 storage/
@@ -16,4 +19,3 @@ storage/
 mlflow.db
 mlruns/
 mlartifacts/
-cvat/

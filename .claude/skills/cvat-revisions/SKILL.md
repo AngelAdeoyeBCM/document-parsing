@@ -75,6 +75,10 @@ next one starts.
   - Add a link with `_add_link(page, label, container, target)`.
   - Delete a box with `page.image.remove(box.element)` and `page.boxes.remove(box)`.
   - A box left off the reading order is still kept in the gold, but at the end of the document.
+  - The reading-order line must come after every `to_caption` and `to_footnote` line in the page's XML: the
+    visualization draws them in that order. `_add_link` and `_replace` append lines, so `push` always runs
+    `reading-order-last` after the revisions it is given; never append a line after it in a revision of your own
+    without relying on that.
   - docling-eval attaches a caption only to the **first** container linked to it.
 - **Never change an image's `name` or `id`.** The import matches pages by them.
 - Picture boxes carry a `type` attribute (`CHART`, `INFOGRAPHIC`, `LOGO`, `OTHER`, ...), and section headers a
@@ -123,15 +127,23 @@ The conventions the user has settled; a revision must not break them.
   `CHART`.
 - **No pictures inside tables.** The table box owns its content, icons included. A "table" that is mostly icons
   or images is a `picture` of type `INFOGRAPHIC`.
-- **Brand marks and logos.** A bank's mark repeated in the page margins is a `picture` of type `LOGO` on the
-  `FURNITURE` layer, on every page, even when it has a text layer. So is a header or footer with no text (Morgan
-  Stanley's logo reads as "M"). **One box per image, never merged**: graphics set apart by blank paper are
-  separate logos, even side by side (BNP PARIBAS and "The bank for a changing world" are two). A margin line with
-  a clean text layer stays a `page_header`/`page_footer`. Margin logos are on the reading order, after whatever
-  is left of them on their line: the Morgan Stanley logo, then the "Idea" badge.
+- **Brand marks and logos.** A bank's mark that reads as words is text: a `page_header`/`page_footer` (J.P.Morgan's
+  wordmark, Morgan Stanley's "RESEARCH" line and "Idea" badge, BofA's masthead, State Street's "Insights";
+  `text-marks` does those with a text layer). A mark with no text (an emblem; Morgan Stanley's logo reads as "M")
+  is a `picture` of type `LOGO` on the `FURNITURE` layer, on every page. A mark drawn with no text layer is a
+  `page_header`/`page_footer` only when it is set as one line of small type (BofA's running "BofA GLOBAL RESEARCH"
+  over each page: `margin-marks` boxes it, `empty-headers` leaves it); designed wordmarks with no text layer (BofA
+  SECURITIES, BNP PARIBAS, Citi, DB, GS, UBS, Morgan Stanley) stay `LOGO`. A mark boxed together with text beside it
+  (UBS's "UBS 2" footer) stays one box. Graphics set apart by blank paper are separate logos (BNP PARIBAS and "The
+  bank for a changing world" are two). Margin logos are on the reading order, after whatever is left of them on
+  their line. **Photos** (author headshots, cover photos) are `picture`s of type `OTHER` on the `FURNITURE` layer.
+  A cover designed as one image has its text boxed; the photo is an `OTHER` picture.
 - **Hidden text.** A box whose only text is invisible (set under 1pt) over blank paper is deleted. Hidden text
   inside a visible box stays; the gold drops it.
-- **Captions.** "Figure 3: …"-style lines are `caption`s. A table's subtitle, between the "Figure N" line and the
+- **Captions.** "Figure 3: …"-style lines are `caption`s. BofA's blue bar marks the caption: its bold "Exhibit N"
+  title is the caption, the plain subtitle under it the chart's own title, in the picture (`caption-subtitles`).
+  A title over a chart with no "Figure N" (Barclays Market Review's blue bars) is that chart's `caption`, its box
+  fitting the text (`bar-titles`). A table's subtitle, between the "Figure N" line and the
   table, is a second caption of the same table. **Every chart and table in a figure is linked** with `to_caption` to the
   figure's caption, and with `to_footnote` to its footnotes. Links matter even though docling-eval keeps the
   caption only on the first: the links are the record of the group. Links stay in the chart's column. A chart
@@ -144,14 +156,20 @@ The conventions the user has settled; a revision must not break them.
   **subcaption**: a `caption` linked from the panels under it only. Every panel is still linked to the figure's
   caption and its footnotes. Labels and units at the panels' axes ("Oil", "Percent") are inside the chart boxes.
 - **Footnotes.** All `footnote`/`BODY`: "Source:" lines (with a bullet too), "Note:", "*" or "©" lines and short
-  lines directly under a chart or table, and numbered notes at the page bottom. Repeated legal boilerplate at the
-  page bottom is a `page_footer`.
+  lines directly under a chart or table, and numbered notes at the page bottom. One box per note: a new one at
+  each marker, even under one figure (`split-blocks`). Legal boilerplate at the page bottom (page-1 disclaimers
+  included) is a `page_footer`, one per paragraph.
 - **Chart packs.** A single footnote at the bottom of a page of figures, with nothing but figures above it, serves
   every chart and table on the page without a footnote of its own (Barclays).
 - **One box per paragraph, for every label.** A header or footer block's stacked lines are one box, separate
-  fields included (a title over its date). An author's name with its contact lines (e-mail, phone) is one box,
-  one per author. A footnote paragraph is one box; a new one starts at a marker ("Source:", "Note:", "*", a number,
-  a bullet). Each list item is its own box. The layout model sees blocks; the fields inside one are told apart
+  fields included (a title over its date). **Authors**: one box per author, all of their lines together (name,
+  title, phone, e-mail, entity, location such as "BCI, US"), never two authors in one box; a desk or legal-entity
+  line over a group of them is its own `text` box; an author grid (Morgan Stanley) is `text`, not a table. A run-in
+  byline ("Name, title | Name, title") is one box for the line. Author blocks on page 1 or on one page only are
+  `text`/`BODY` wherever they sit; blocks repeated in the header or footer zone are `page_header`/`page_footer`.
+  A footnote paragraph is one box; a new one starts at a marker ("Source:", "Note:", "*", a number, a bullet).
+  **Lists**: one box per item, its bullet and all its text, continuation paragraphs included; an item continued
+  on the next page is a `list_item` there too; numbered paragraphs ("1)", "7)") are list items. The layout model sees blocks; the fields inside one are told apart
   after layout, from its text (`CONTACT` finds e-mails and phones). No line breaks survive inside a box
   (docling-eval and Docling join a box's lines with spaces).
 - **Blocks read down, then across.** A header or author block's stacked boxes are consecutive in the reading
@@ -164,8 +182,14 @@ The conventions the user has settled; a revision must not break them.
 - **Watermarks** ("This document is being provided…", "(Provided) for the exclusive use of…", "Prepared for…",
   "Downloaded by…", "Distributed by…", "Property of…") are `page_footer`s on the `FURNITURE` layer wherever they
   sit, **off the reading order**.
-- **Section headers** are all level 1: a layout model does not see levels.
-- **Reading order.** Page header, then the body column by column, then page footer. Every box is on it except
+- **Section headers** are all level 1: a layout model does not see levels. The document title stays a
+  `section_header`, and so does the standfirst or subtitle under it on page 1; a series name or kicker over the
+  title ("Global Rates Weekly", "OIL ANALYST") is `text` in its own box. Lead-in lines ("Key findings:") and
+  recurring dated sub-headings ("Week of …", "Thursday 21 May") are section headers. A running band at the top of
+  each page ("ECONOMICS", "GLOBAL FOUNDATION") is a `page_header` on the reading order. A table of contents is one
+  `document_index` box per list in the `BODY`, its title a separate `section_header`.
+- **Reading order.** Page header, then the body column by column (a page-1 sidebar after the body), then every
+  page footer last (`furniture-order`). Header and footer boxes read as printed: down each column, then across. Every box is on it except
   watermarks, `BACKGROUND` boxes and boxes inside a chart or table; a box added by hand goes after the box above
   it in its column (`reading-order-orphans`). A figure reads as caption, the chart (its titles inside it) or the
   table's subtitle and table, then its footnotes. A figure of several rows reads as its caption, then each row's
@@ -181,7 +205,7 @@ The conventions the user has settled; a revision must not break them.
 - **DB**: the watermark is at the top of the page.
 - **BC**: chart packs with one source line per page (`page-footnotes`); "• Source:" lines are footnotes.
 - **BNPP**: logo and tagline are two images; Trade Idea banners are one image with text over it, never split.
-- **MS**: the logo and the "Global Idea" badge are separate logos.
+- **MS**: the logo (an "M" emblem) is a logo; the "Global Idea"/"Idea" badge, a word, is a page header.
 
 ## Running commands on the GPU box
 

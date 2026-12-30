@@ -1,0 +1,26 @@
+# Fine-tune Docling's Heron layout model on the CVAT gold, 5-fold cross-validation by document.
+#   uv run training run configs/training/heron_cv.yaml --list     # trials and progress
+#   uv run training run configs/training/heron_cv.yaml            # train them all (GPU box)
+# Each trial's fold models parse the documents they held out with `layout_checkpoint: <trial folder>` in a parse
+# config, so the fine-tuned model is scored by `experiments log` like any other layout preset.
+name: heron_cv
+task: layout
+model: docling-project/docling-layout-heron
+data: data/annotation
+folds: {k: 5, seed: 0}
+output: outputs/training
+metric: map
+task_options:
+  freeze_backbone: false
+trainer:  # TrainingArguments, passed as they are
+  num_train_epochs: 30
+  learning_rate: 5.0e-5
+  lr_scheduler_type: cosine
+  warmup_ratio: 0.05
+  weight_decay: 1.0e-4
+  max_grad_norm: 0.1  # as RT-DETR is trained
+  per_device_train_batch_size: 8
+  per_device_eval_batch_size: 8
+  dataloader_num_workers: 4
+sweep:  # each point is one trial of 5 fold runs
+  learning_rate: [2.0e-5, 5.0e-5, 1.0e-4]

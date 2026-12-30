@@ -1386,6 +1386,15 @@ gold = [
 tracking = [
     { name = "mlflow" },
 ]
+training = [
+    { name = "accelerate" },
+    { name = "docling" },
+    { name = "mlflow" },
+    { name = "pyarrow" },
+    { name = "pycocotools" },
+    { name = "torchmetrics" },
+    { name = "transformers" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -1396,19 +1405,26 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "accelerate", marker = "extra == 'training'" },
+    { name = "docling", marker = "extra == 'training'", specifier = ">=2.153" },
     { name = "docling", extras = ["rapidocr", "easyocr", "tesserocr"], marker = "extra == 'docling'", specifier = ">=2.153" },
     { name = "docling-eval", extras = ["cvat-tools"], marker = "extra == 'annotation'" },
     { name = "fonttools", specifier = ">=4.60" },
     { name = "mlflow", marker = "extra == 'tracking'" },
+    { name = "mlflow", marker = "extra == 'training'" },
     { name = "numpy", specifier = ">=2" },
     { name = "pillow", specifier = ">=12" },
     { name = "pyarrow", marker = "extra == 'annotation'" },
     { name = "pyarrow", marker = "extra == 'gold'" },
+    { name = "pyarrow", marker = "extra == 'training'" },
+    { name = "pycocotools", marker = "extra == 'training'" },
     { name = "pypdf", specifier = ">=5" },
     { name = "pypdfium2", specifier = ">=4.30" },
     { name = "pyyaml", specifier = ">=6" },
+    { name = "torchmetrics", marker = "extra == 'training'" },
+    { name = "transformers", marker = "extra == 'training'" },
 ]
-provides-extras = ["docling", "annotation", "gold", "tracking"]
+provides-extras = ["docling", "annotation", "gold", "tracking", "training"]
 
 [package.metadata.requires-dev]
 dev = [

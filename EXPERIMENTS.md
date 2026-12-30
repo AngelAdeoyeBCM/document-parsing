@@ -49,6 +49,7 @@ outputs/docling_b0/            B0 run          (each run directory holds run.jso
 outputs/pypdf_default/         P0 run           one <doc>.json per document and evaluation/)
 outputs/stage_1_1/<id>_<variant>_<hash>/   variant runs
 outputs/stage_1_1/logs/        one log per run config
+outputs/training/<name>/<trial>/   fine-tuning trials: fold models and CV scores (Stage 1.3)
 mlflow.db, mlruns/             the MLflow store
 ```
 
@@ -807,6 +808,49 @@ uv run python -m experiments log configs/experiments/stage_1_2.yaml E1 E5 --resc
 
 The gold text comes from the text layer, so text that only OCR can read is not in it. Judge OCR by the new text
 rate with garble rate and broken-word leak beside it, and look at the new text in the visualizer.
+
+### Stage 1.3: fine-tuning Heron on the gold
+
+`src/training` fine-tunes a model on the gold with k-fold cross-validation by document, so every document is
+scored by a model that never saw it. A training config ([configs/training/heron_cv.yaml](configs/training/heron_cv.yaml))
+names the task, the starting model (a Hugging Face id or a local folder), the folds, the `TrainingArguments` (passed
+as they are) and a `sweep` grid. Each point of the grid is one **trial** of k fold runs. On the GPU box:
+
+```bash
+uv run training run configs/training/heron_cv.yaml --list    # trials, their folders, folds done
+uv run training run configs/training/heron_cv.yaml           # every trial and fold; repeat to carry on
+CUDA_VISIBLE_DEVICES=1 uv run training run configs/training/heron_cv.yaml --trial 0 --fold 2   # one fold per GPU
+```
+
+A finished fold is skipped. An interrupted fold resumes from its last checkpoint. A trial folder belongs to one
+assignment of documents to folds, so it refuses to resume once new gold changes that assignment: move the folder
+away, or change the config, which gives a new folder.
+
+```
+outputs/training/<name>/<trial>/      trial = the values the sweep sets + a hash of the whole config
+  config.yaml  folds.json  cv.json      settings; hash_id -> fold; mean and std of each score over the folds
+  fold_K/best/                          the fold's best model and processor, in Hugging Face format
+  fold_K/metrics.json                   its scores on the fold's held-out documents
+```
+
+In MLflow (section 7), each config is an experiment, `training/<task>/<name>`. Each trial is a run named after it,
+with the config as params, `cv/<metric>_mean` and `cv/<metric>_std`, and a description table of each fold's scores.
+Each fold is a nested run, `fold_K`, holding the training curves. Sort the trials by `cv/map_mean`. The detector
+scores are COCO box mAP on the held-out pages (`map`, `map_50`, `map_<label>`).
+
+To score the fine-tuned model with the Stage 1.x metrics, set `layout_checkpoint` in a parse config. It takes a
+trial folder, in which case each document is parsed by the fold model that held it out, or a single `best/`
+folder. [configs/experiments/stage_1_3.yaml](configs/experiments/stage_1_3.yaml) does this for each trial, next
+to heron_default (B0) and egret_xlarge:
+
+```bash
+uv run python -m experiments run configs/experiments/stage_1_3.yaml E1
+uv run python -m experiments log configs/experiments/stage_1_3.yaml E1
+```
+
+Trials are picked on the same folds that score them, so the best trial's gain is a little optimistic. Keep the
+sweep small. For a quick end-to-end check, run `configs/training/heron_smoke.yaml` (a few CPU steps over 4
+documents).
 
 ## 9. Inspecting runs
 

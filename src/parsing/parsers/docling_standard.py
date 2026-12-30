@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import reduce
+from pathlib import Path
 from typing import Any, Literal
 
 from docling.datamodel.pipeline_options import (
@@ -25,6 +26,9 @@ from docling.datamodel.pipeline_options import (
 )
 from docling.document_converter import PdfFormatOption
 
+from inventory import PdfSource
+
+from ..core import ParsedDocument
 from .docling_common import DoclingConfig, DoclingParser
 
 _OCR_ENGINES = {
@@ -43,6 +47,9 @@ class DoclingStandardConfig(DoclingConfig):
     layout_model: Literal[
         'layout_heron_default', 'layout_heron_101', 'layout_egret_medium', 'layout_egret_large', 'layout_egret_xlarge'
     ] = 'layout_egret_xlarge'  # only preset that kept every copper caption and chart axis intact
+    # A fine-tuned model in place of the preset: a model folder (a fold's best/), or a training trial folder, where
+    # each document is parsed by the model of the fold that held it out (training.checkpoints.fold_model)
+    layout_checkpoint: str | None = None
 
     # OCR
     do_ocr: bool = False  # research PDFs are born-digital; OCR mostly costs time
@@ -85,6 +92,46 @@ class DoclingStandardParser(DoclingParser):
     name = 'docling'
     config_cls = DoclingStandardConfig
     config: DoclingStandardConfig
+
+    def __init__(self, config: DoclingStandardConfig | None = None) -> None:
+        super().__init__(config)
+        self._layout_models: dict[Path, Any] = {}
+        if self._trial is None and self.config.layout_checkpoint:
+            from training.checkpoints import resolve
+
+            self._use_layout_model(Path(resolve(self.config.layout_checkpoint)))
+
+    def parse(self, source: PdfSource, pdf: Path | None = None) -> ParsedDocument:
+        if self._trial is not None:
+            from training.checkpoints import fold_model
+
+            self._use_layout_model(fold_model(self._trial, source.hash_id))
+        return super().parse(source, pdf)
+
+    @property
+    def _trial(self) -> Path | None:
+        from training.checkpoints import FOLDS_FILE
+
+        path = Path(self.config.layout_checkpoint or '')
+        return path if self.config.layout_checkpoint and (path / FOLDS_FILE).is_file() else None
+
+    def _use_layout_model(self, folder: Path) -> None:
+        """Swap the converter's layout model for the one in ``folder``, loaded once.
+
+        Docling finds a local model only under the pipeline's ``artifacts_path``, which every other model reads too,
+        so the layout model is built on its own with the folder's parent as its artifacts path.
+        """
+        from docling.datamodel.stage_model_specs import ObjectDetectionModelSpec
+        from docling.models.stages.layout.layout_object_detection_model import LayoutObjectDetectionModel
+
+        (pipeline,) = self._converter.initialized_pipelines.values()
+        if folder not in self._layout_models:
+            spec = ObjectDetectionModelSpec(name=folder.as_posix(), repo_id=folder.name)
+            options = pipeline.pipeline_options.layout_options.model_copy(update={'model_spec': spec})
+            self._layout_models[folder] = LayoutObjectDetectionModel(
+                artifacts_path=folder.parent, accelerator_options=self._accelerator, options=options
+            )
+        pipeline.layout_model = self._layout_models[folder]
 
     def _format_option(self) -> PdfFormatOption:
         options = self._pipeline_options()

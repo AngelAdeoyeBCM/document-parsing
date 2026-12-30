@@ -1,0 +1,19 @@
+# A few CPU steps over 4 documents: checks data, training, checkpoints and MLflow end to end in minutes.
+#   uv run training run configs/training/heron_smoke.yaml
+name: heron_smoke
+task: layout
+model: docling-project/docling-layout-heron
+data: data/annotation
+folds: {k: 2, seed: 0}
+output: outputs/training
+limit: 4
+trainer:
+  max_steps: 2
+  eval_strategy: steps
+  save_strategy: steps
+  eval_steps: 1
+  save_steps: 1
+  logging_steps: 1
+  per_device_train_batch_size: 2
+  per_device_eval_batch_size: 2
+  use_cpu: true

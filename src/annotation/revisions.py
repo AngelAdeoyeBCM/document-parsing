@@ -32,16 +32,24 @@ The revisions in REVISIONS, in the order ``--revise all`` runs them, keep these 
 - table-pictures: a picture inside a table is deleted: the table owns its content;
 - chart-tables: a picture drawn over a table box (charts above a table, boxed as one) is cut back to its largest
   part clear of the table, so that split-charts can find the gutters between its charts;
+- split-authors: a text, header, footer or table box of several authors' blocks (two e-mails or more) is one box per
+  author, all of their lines together; a desk's or legal entity's line over or between them is a box of its own, and
+  an author table (Morgan Stanley's grid) is text;
+- split-blocks: a footnote of several notes is one box per note, cut at each marker ('Source:', 'Note:', '*', '©', a
+  bullet, the next number); a footnote or page footer of several paragraphs (a blank line apart) is one per paragraph;
 - furniture-zones: the label sets the layer, as in Docling: only page headers and footers (and logo pictures) are
   FURNITURE. The header zone is above the page's main content, the footer zone below it, the main content being its
   body boxes other than margin ones (headers, footers, logos, contacts, page numbers, text running on 30% of the
   document's pages at the same height). A box in a zone is a page header or footer, a picture there a FURNITURE
-  LOGO; any other FURNITURE box (an author or promo level with the main content) goes to BODY;
+  LOGO; any other FURNITURE box (an author or promo level with the main content) goes to BODY. An author block found
+  on one page only (a page-1 sidebar, a back-page team list) is text in the BODY wherever it sits, and a contents list
+  (document_index) is BODY;
 - repeated-labels: a text on three pages or more at the same height takes the label most of them have;
 - empty-headers: a page header or footer with no text (at most a stray letter, as under Morgan Stanley's logo) is a
-  FURNITURE picture of type LOGO;
+  FURNITURE picture of type LOGO, unless it is shaped like one line of small type (BofA's 'BofA GLOBAL RESEARCH');
 - margin-marks: unboxed ink in the header or footer zone is boxed, each mark on its own (BNP's logo and its tagline
-  are two): as a page header or footer if it has a text layer, else a FURNITURE picture of type LOGO;
+  are two; a rule under a mark, and solid bars, are not marks): as a page header or footer if it has a text layer
+  or is shaped like one line of small type, else a FURNITURE picture of type LOGO;
 - notes-to-footnotes: a 'Source:' line, a note ('Note:', '*', '©') just under a chart, table or note, and a small
   numbered note at the page bottom are footnotes;
 - figure-types: a body picture linked to a caption or footnote, or under the caption of a chart, is a CHART;
@@ -53,16 +61,31 @@ The revisions in REVISIONS, in the order ``--revise all`` runs them, keep these 
   does not bridge the gutter);
 - brand-marks: a box in the top or bottom margin at the same place on at least three pages of a document, most of
   them pictures (a bank's logo), is a FURNITURE picture of type LOGO on every page;
+- text-marks: a bank's mark that reads as words (a text layer: J.P.Morgan's, Morgan Stanley's 'RESEARCH' or 'Idea'
+  badge, BofA's masthead) above or below the main content is a page header or footer, not a LOGO;
+- photos: a FURNITURE LOGO that is a photo (an author's headshot: many shades of grey) is of type OTHER;
+- bar-titles: a section header right over a chart with no caption of its own (Barclays' blue bars) is its caption,
+  linked to it (over a table, it is a section's heading);
+- caption-subtitles: the plain lines under a bold 'Exhibit N' title in one caption box (BofA's subtitle) are cut out
+  into a caption of their own, which chart-titles then folds into the chart;
 - chart-titles: a chart's own title or subtitle (a caption inside its box, or just above it and over no other chart
   or table, up to FAR_TITLE above it over blank paper), under the figure's 'Exhibit N' caption, is part of the
   picture, not a caption: it is context for reading the chart; a title shared by several panels, and a table's
   subtitle, stay captions;
 - tight-pictures: a chart's or table's box fits its ink: titles, axes, labels and legends, nothing else;
 - tight-text: a text box fits its visible characters, padded TEXT_PAD points, unless ink beyond them is in it;
+- page-one: page 1's series name or kicker over the title is text, in its own box, and a standfirst under it is a
+  section header: a table per document (PAGE_ONE), as no rule tells a series name from a title;
 - paragraphs: stacked lines of one page header, page footer or footnote (a footnote up to a marker: 'Source:',
   'Note:', '*', a number, a bullet), and an author's name with their contact lines, are one box: a layout model
   sees a block, and its fields (a title and date, a name and e-mail) are told apart after layout, from the text.
-  Stacked boxes left apart, with nothing between them, read one after another, down the block before across;
+  Stacked boxes left apart, with nothing between them, read one after another, down the block before across. Lines
+  are stacked at most STACK_GAP of a line apart; a header's or footer's lined up on the left, right or centre. The
+  next author is never merged into the one above; an author's entity or location line ('BCI, US') is;
+- list-items: a numbered paragraph ('1)', '2.') is a list item; an unmarked paragraph right under a list item,
+  indented under its bullet (its next lines, a paragraph continuing it), is merged into it;
+- lead-ins: a one-line text ending in ':' ('Key findings:') and a dated line shaped like a section header of its
+  document ('Week of …', 'Thursday 21 May') are section headers;
 - panel-subcaptions: a title under an 'Exhibit N' caption spanning a row of two or more panels (charts or tables)
   directly below it is a caption linked from those panels only, not from another row's;
 - figure-links: every chart and table is linked to its figure's caption (the 'Exhibit N' one above it, through any
@@ -76,16 +99,22 @@ The revisions in REVISIONS, in the order ``--revise all`` runs them, keep these 
 - margin-logos: a logo in the page margin is on the reading order, after what is left of it on its line;
 - reading-order-orphans: any other box off the reading order (hand-added or split) goes after the box above it in
   its column; watermarks, BACKGROUND boxes and boxes inside a chart or table stay off;
+- furniture-order: page headers are read first and page footers last (after a page-1 sidebar), each down its
+  columns and across (logos in the header or footer zone with them);
 - link-order: the caption and footnote links come in the reading order of their captions and footnotes (then of
   their charts), as docling-eval takes linked captions off the reading order and adds them under their chart in
   the order of their links: an 'Exhibit N' caption then its subtitle, and a caption on two charts on the first;
-- flat-levels: every section header is level 1 (a layout model does not see levels).
+- flat-levels: every section header is level 1 (a layout model does not see levels);
+- reading-order-last: the reading-order line comes after every caption and footnote link in the page's XML, as the
+  visualization draws them in that order. ``push`` runs it last whatever revisions it is given, as other revisions
+  append the links they draw or copy.
 """
 
 from __future__ import annotations
 
 import copy
 import functools
+import itertools
 import logging
 import math
 import re
@@ -96,7 +125,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from xml.etree import ElementTree
 from xml.etree.ElementTree import Element
 
@@ -105,18 +134,21 @@ from .corrections import (
     CAPTION,
     CONTACT,
     POINT_SLACK,
+    SIGNATURE_TEXT,
     SOURCE,
     SUBTITLES,
     TOP_MARGIN,
     Box,
     Page,
     TextPage,
+    Unit,
     _add_link,
     _area,
     _inside,
     _point_on,
     _points,
     _reaches,
+    _xy_order,
     read_page,
 )
 from .cvat import _document, _page, _value
@@ -160,7 +192,26 @@ SIDE = 0.02  # how far right of a chart, as a share of the page width, its capti
 RUNNING, RUNNING_Y = 0.3, 0.02  # a running line: on this share of a document's pages, at this share of the height
 REPEATED = 3  # pages a text must be on, at the same height, for repeated-labels to make its labels agree
 BLOCKS = frozenset({'page_header', 'page_footer', 'footnote'})  # labels boxed one per paragraph, lines merged
-MARKER = re.compile(r'(?i)\s*(sources?\s*:|notes?\s*:|\*|©|\d{1,2}[\s.)]|[•●■▪◦–-]\s)')  # starts a new note
+NOTE_MARK = r'sources?\s*:|notes?\s*:|\*|©|\(c\)\s|copyright|[•●■▪◦–-]\s'
+MARKER = re.compile(rf'(?i)\s*({NOTE_MARK}|\d{{1,2}}[\s.)])')  # starts a new note
+NEW_NOTE = re.compile(rf'(?i)\s*({NOTE_MARK})')  # starts a new note, whatever came before (a number only in sequence)
+NOTE_NUMBER = re.compile(r'\s*(\d{1,2})[\s.)]')
+PARAGRAPH, PARAGRAPH_GAP = 1.6, 0.9  # a block's paragraphs: this many times its usual gap apart, and this many lines
+EMAIL = re.compile(r'[\w.+-]+@[\w-]+\.\w')
+AUTHOR_ROW = 70  # the longest line of an author block, in characters: longer is prose that names an e-mail
+ENTITY, ENTITY_GAP = 40, 1.2  # an author's entity or location line: its most characters, gap to the block's widest
+BOLD = re.compile(r'(?i)bold|bld|black|heavy|demi')  # a bold font's name
+BOLD_ROW, PLAIN_ROW = 0.9, 0.1  # a line is bold with this share of bold characters, plain with at most this
+ITEM = re.compile(r'\s*([^\w\s]|[no]\s|\(?\d{1,2}[.)]\s|\(?[a-z][.)]\s)')  # a bullet (a symbol font's 'n'), '1.', 'a)'
+NUMBERED_ITEM = re.compile(r'\s*\(?\d{1,2}[.)]\s')
+INDENT, CONTINUATION = 0.1, 1.5  # a continuation: indented at most this share of the width, this many lines below
+LEAD_IN = 90  # the longest a lead-in line ('Key findings:') may be, in characters
+WEEKDAYS = r'monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun'
+MONTHS = (
+    r'january|february|march|april|may|june|july|august|september|october|november|december'
+    r'|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec'
+)
+PHOTO_LEVELS, PHOTO_SHARE = 64, 0.002  # a photo has this many grey levels holding at least this share of its pixels
 NOTE_START = re.compile(r'(?i)\W*(notes?\s*:|\*|©|\(c\)|copyright)')  # a chart's or table's note
 SOURCE_START = re.compile(r'(?i)\W*sources?\s*:')  # 'Source:', '• Source:'
 NUMBERED = re.compile(r'\s*\d{1,2}\s*[A-Z(]')  # a numbered note at the page bottom: '1 Data as of ...'
@@ -173,11 +224,14 @@ DATE = re.compile(  # a date alone: '15 May 2026', 'January 27, 2025', '5/14/26'
 )
 TEXT_LABELS = frozenset({'text', 'section_header', 'caption', 'footnote', 'page_header', 'page_footer', 'list_item'})
 LETTER = re.compile(r'\s*[A-Za-z]?\s*')  # the text layer of a logo drawn as a header: nothing, or a stray letter
+WORDS = re.compile(r'(?:[^A-Za-z]*[A-Za-z]){3}')  # a mark that reads as words: three letters at least (not UBS's 'ab')
 TITLE_GAP = 0.04  # a chart's title or subtitle: at most this share of the page height above it
 FAR_TITLE = 0.15  # or this far, over blank paper
 TEXT_PAD = 1.0  # points of blank a tight text box keeps around its characters
 MARK_GAP, MARK_GUTTER = 0.006, 0.015  # blank bands and gutters (shares of the page) that set margin marks apart
 MARK_NEAR, MARK_SIZE, MARK_WIDTH = 8, 10, 0.6  # pixels clear of other boxes, least size; widest, share of the width
+SOLID = 0.8  # share of ink over which a piece in the margin is a bar, not a mark
+LINE_MARK, LINE_WIDTH = 0.011, 8  # a text-less mark at most this tall (share of the page) and this many times as wide
 
 
 def push(
@@ -228,7 +282,7 @@ def push(
         for pages in by_document.values():
             pages.sort(key=lambda sheet: _page(Path(sheet.page.name).name))
         counts: dict[Sheet, Counter[str]] = {sheet: Counter() for *_, sheets in exported for sheet in sheets}
-        for revise in revisions:
+        for revise in [*(r for r in revisions if r is not reading_order_last), reading_order_last]:  # always last
             for pages in by_document.values():
                 for sheet in pages:
                     counts[sheet] += revise(sheet, pages)
@@ -515,6 +569,90 @@ def _sizes(text: TextPage, box: Box) -> list[float]:
     ]
 
 
+class Row(NamedTuple):
+    """A line of text in a box: its rectangle, its text and the share of its characters set in a bold font."""
+
+    rect: Rect
+    text: str
+    bold: float
+
+
+def _bold(text: TextPage, index: int) -> bool:
+    import ctypes
+
+    import pypdfium2.raw as pdfium_c
+
+    name, flags = ctypes.create_string_buffer(128), ctypes.c_int()
+    pdfium_c.FPDFText_GetFontInfo(text.text.raw, index, name, len(name), ctypes.byref(flags))
+    weight = pdfium_c.FPDFText_GetFontWeight(text.text.raw, index)
+    return weight >= 600 or bool(BOLD.search(name.value.decode('latin-1')))
+
+
+@functools.lru_cache(maxsize=4096)
+def _rows(text: TextPage, rect: Rect) -> tuple[Row, ...]:
+    """The visible lines of text in ``rect`` (characters centred in it, not set under HIDDEN points), top down."""
+    import pypdfium2.raw as pdfium_c
+
+    x0, y0, x1, y1 = rect
+    found: list[list[Any]] = []  # each line: x0, y0, x1, y1, text, bold characters, characters
+    for index, (char, r) in enumerate(text.chars):
+        if not (x0 <= (r[0] + r[2]) / 2 <= x1 and y0 <= (r[1] + r[3]) / 2 <= y1):
+            continue
+        if not char.strip():
+            if found:
+                found[-1][4] += ' '
+            continue
+        if pdfium_c.FPDFText_GetFontSize(text.text.raw, index) < HIDDEN:
+            continue
+        row = found[-1] if found else None
+        if row and r[1] < row[3] and r[3] > row[1] and r[0] >= row[0]:  # on the line, further right
+            row[1:4] = [min(row[1], r[1]), max(row[2], r[2]), max(row[3], r[3])]
+            row[4] += char
+        else:
+            row = [*r, char, 0, 0]
+            found.append(row)
+        row[5] += _bold(text, index)
+        row[6] += 1
+    rows = (Row((a, b, c, d), ' '.join(t.split()), bold / count) for a, b, c, d, t, bold, count in found)
+    return tuple(sorted(rows, key=lambda row: row.rect[1]))
+
+
+def _sheet_rows(sheet: Sheet, box: Box) -> tuple[Row, ...]:
+    return _rows(sheet.text, box.rect) if sheet.text is not None else ()
+
+
+def _gaps(rows: Sequence[Row]) -> list[float]:
+    """The blank between each line and the next."""
+    return [lower.rect[1] - upper.rect[3] for upper, lower in itertools.pairwise(rows)]
+
+
+def _height(row: Row) -> float:
+    return row.rect[3] - row.rect[1]
+
+
+def _piece(box: Box, rows: Sequence[Row], pad: float, label: str | None = None) -> Box:
+    """A new box like ``box`` (``label``, if given) over its ``rows``, padded."""
+    piece = Box(copy.deepcopy(box.element), ' '.join(row.text for row in rows))
+    piece.rect = (
+        min(row.rect[0] for row in rows) - pad,
+        min(row.rect[1] for row in rows) - pad,
+        max(row.rect[2] for row in rows) + pad,
+        max(row.rect[3] for row in rows) + pad,
+    )
+    if label:
+        piece.label = label
+    return piece
+
+
+def _split(
+    sheet: Sheet, lines: list[Line], box: Box, rows: Sequence[Row], cuts: Collection[int], label: str | None = None
+) -> None:
+    """Replace ``box`` with one box per run of its rows, cut before each row in ``cuts``."""
+    bounds = [0, *sorted(cuts), len(rows)]
+    pieces = [_piece(box, rows[i:j], TEXT_PAD * sheet.text.sx, label) for i, j in itertools.pairwise(bounds)]
+    _replace(sheet.page, lines, box, pieces)
+
+
 def _remove(page: Page, lines: list[Line], doomed: list[Box]) -> None:
     """Delete the boxes from the page, its reading order and its links."""
     for box in doomed:
@@ -604,6 +742,11 @@ def furniture_zones(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
     least = max(2, math.ceil(RUNNING * len(document)))
     texts = _texts(document)
 
+    def one_off(box: Box) -> bool:
+        """An author block on this page only (a page-1 sidebar, a back-page team list): text, wherever it sits."""
+        pages = {id(other) for other, _ in texts.get(_norm(box.text), [])}
+        return len(box.text) <= SIGNATURE_TEXT and bool(EMAIL.search(box.text)) and len(pages) == 1
+
     def margin(box: Box) -> bool:
         """Whether the box is page furniture wherever it sits, so not main content."""
         running = (
@@ -611,6 +754,8 @@ def furniture_zones(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
             and not SOURCE.search(box.text)
             and len(_repeats(texts, box, page.height)) >= least
         )
+        if box.label == 'document_index' or (box.label in TEXT_LABELS and one_off(box) and not _watermark(box)):
+            return False
         return (
             box.label in ('page_header', 'page_footer')
             or box.layer == 'FURNITURE'
@@ -621,11 +766,20 @@ def furniture_zones(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
             or _watermark(box)
         )
 
+    changed: Counter[str] = Counter()
+    for box in page.boxes:
+        if box.label in TEXT_LABELS and one_off(box) and not _watermark(box):
+            label = 'text' if box.label in ('page_header', 'page_footer') else box.label
+            if (box.label, box.layer) != (label, 'BODY'):
+                box.label, box.layer = label, 'BODY'
+                changed['author block on one page only (a page-1 sidebar, a team list) to the body'] += 1
+        elif box.label == 'document_index' and box.layer != 'BODY':
+            box.layer = 'BODY'
+            changed['contents list to the body'] += 1
     furniture = [box for box in page.boxes if box.layer != 'BACKGROUND' and margin(box)]
     main = [box for box in page.boxes if box.layer == 'BODY' and box not in furniture]
     # a page of nothing but furniture (a list of contacts) is all main content: its text is the body
     top, bottom = (min(b.rect[1] for b in main), max(b.rect[3] for b in main)) if main else (0.0, page.height)
-    changed: Counter[str] = Counter()
     for box in furniture:
         above = bool(main) and box.rect[3] <= top + POINT_SLACK
         below = bool(main) and box.rect[1] >= bottom - POINT_SLACK
@@ -699,14 +853,35 @@ def duplicate_boxes(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
     return _count('box drawn over another, off every line, deleted', len(twins))
 
 
+def _type_line(page: Page, rect: Rect) -> bool:
+    """Whether a mark with no text layer is shaped like one line of small type (BofA's 'BofA GLOBAL RESEARCH' over its
+    pages), so a page header or footer, not a logo: designed logos (Morgan Stanley's, J.P. Morgan's) are taller."""
+    height = rect[3] - rect[1]
+    return height <= LINE_MARK * page.height and rect[2] - rect[0] >= LINE_WIDTH * height
+
+
 def empty_headers(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
     changed = 0
     for box in sheet.page.boxes:
-        if box.label in ('page_header', 'page_footer') and LETTER.fullmatch(box.text):
+        if (
+            box.label in ('page_header', 'page_footer')
+            and LETTER.fullmatch(box.text)
+            and not _type_line(sheet.page, box.rect)
+        ):
             box.label, box.layer = 'picture', 'FURNITURE'
             _set_attribute(box, 'type', 'LOGO')
             changed += 1
     return _count('header or footer with no text (a logo) to a FURNITURE logo', changed)
+
+
+def _same_place(box: Box, document: list[Sheet]) -> list[Box]:
+    """The box on each page of the document (its own included) drawn where it is: overlapping it MARK_IOU at least."""
+    return [
+        found
+        for other in document
+        if (found := max(other.page.boxes, key=lambda candidate: _iou(candidate, box), default=None))
+        and _iou(found, box) >= MARK_IOU
+    ]
 
 
 def brand_marks(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
@@ -715,14 +890,10 @@ def brand_marks(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
     changed = 0
     for box in page.boxes:
         margin = box.rect[3] <= TOP_MARGIN * page.height or box.rect[1] >= BOTTOM_MARGIN * page.height
-        if not margin or (box.label, box.layer, _attribute(box, 'type')) == ('picture', 'FURNITURE', 'LOGO'):
-            continue
-        same = [
-            found
-            for other in document
-            if (found := max(other.page.boxes, key=lambda candidate: _iou(candidate, box), default=None))
-            and _iou(found, box) >= MARK_IOU
-        ]
+        logo = (box.label, box.layer, _attribute(box, 'type')) == ('picture', 'FURNITURE', 'LOGO')
+        if not margin or logo or WORDS.match(box.text) or (box.label != 'picture' and _type_line(page, box.rect)):
+            continue  # a mark with a text layer, or set as a line of type, is a page header or footer
+        same = _same_place(box, document)
         pictures = [other for other in same if other.label == 'picture' and other is not box]
         if len(same) >= MARK_PAGES and 2 * len(pictures) > len(same) - 1:
             box.label, box.layer, box.rect = 'picture', 'FURNITURE', pictures[0].rect  # as drawn on the others
@@ -1049,22 +1220,113 @@ def link_order(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
     return _count("page's caption and footnote links put in reading order", 1)
 
 
+# Page 1 of these documents (hash prefix): a point in the box (image pixels), its label and its new label. A series
+# name or kicker over the title is text in its own box (a label 'text+section_header' cuts it off the title, its first
+# line); the standfirst under the title is a section header. Mislabelled dates and desk lines beside them are text.
+# fmt: off
+PAGE_ONE: dict[str, Sequence[tuple[int, int, str, str]]] = {
+    'eedbf2e2': [(194, 239, 'section_header', 'text')],  # Cross Asset Research
+    '7e31619b': [(404, 280, 'section_header', 'text'), (302, 329, 'text', 'section_header')],
+    **dict.fromkeys(  # Citi: the series name ('Oil Monitor')
+        ['01fe4110', 'aa22f8bc', '94fc90b4', '970489b4', '733c0a05', '8cd3d5d3', '7a48807d', '08748948', '138c1812',
+         'c9fbfdb3'],
+        ((150, 275, 'section_header', 'text'),),
+    ),
+    'a8604d1c': [(146, 223, 'section_header', 'text'), (246, 262, 'section_header', 'text')],  # Economics, series
+    'e2674d54': [(146, 223, 'section_header', 'text'), (170, 259, 'section_header', 'text')],
+    'e42ba450': [(416, 162, 'section_header', 'text'), (491, 204, 'section_header', 'text')],
+    'a75244a7': [(531, 189, 'page_header', 'text')],
+    '3bec5c1d': [(540, 184, 'page_header', 'text')],
+    '64ae5108': [
+        (183, 93, 'section_header', 'page_header'), (146, 129, 'section_header', 'page_header'),  # Deutsche Bank Research
+        (845, 219, 'section_header', 'text'),  # Date
+        (146, 223, 'section_header', 'text'), (252, 259, 'section_header', 'text'),
+    ],
+    '503f02d2': [(242, 171, 'section_header', 'text')],  # US WEEKLY KICKSTART
+    '4a4b6601': [(264, 197, 'section_header', 'text+section_header')],  # EUROPE WEEKLY KICKSTART / Quality Control
+    '1824d95f': [(476, 198, 'section_header', 'text'), (482, 263, 'text', 'section_header')],  # JPM: series, title
+    '60340fdd': [(392, 222, 'section_header', 'text'), (468, 311, 'text', 'section_header')],
+    '0079295c': [(346, 198, 'section_header', 'text'), (315, 248, 'text', 'section_header')],
+    'a0810f5f': [(346, 198, 'section_header', 'text'), (404, 248, 'text', 'section_header')],
+    'b057371f': [(346, 198, 'section_header', 'text'), (930, 339, 'section_header', 'text')],
+    'fd7a41dc': [(394, 198, 'section_header', 'text')],
+    '3e82cdf6': [(341, 194, 'section_header', 'text')],
+    '07fdbf7e': [(440, 222, 'section_header', 'text'), (415, 296, 'text', 'section_header')],
+    '10781475': [(437, 218, 'section_header', 'text'), (466, 311, 'text', 'section_header')],
+    '84f00bd5': [(489, 198, 'section_header', 'text')],
+    'bacd8cdd': [(446, 266, 'section_header', 'text')],  # J.P. Morgan Perspectives
+    **dict.fromkeys(  # MS: the series line ('Commodity Matters | Europe')
+        ['d7fb1eb0', '2d21d95f', '8755ffe9', 'e1a38c34', '3a19dccd', '0608dcbd'], ((200, 174, 'section_header', 'text'),)
+    ),
+    'da51023b': [(179, 216, 'section_header', 'text')],  # GLOBAL CREDIT STRATEGY
+    **dict.fromkeys(  # UBS: the series name ('Global Rates Strategy')
+        ['495037f6', '6ddb29dc', '88fed040'], ((200, 250, 'section_header', 'text'),)
+    ),
+    'ca61a8da': [(200, 250, 'section_header', 'text'), (197, 379, 'text', 'section_header')],
+    '5c048892': [(200, 250, 'section_header', 'text'), (311, 379, 'text', 'section_header')],
+    '39e06b47': [(317, 238, 'section_header', 'text')],
+    **dict.fromkeys(  # BofA: the series name ('BofA on USA')
+        ['48f4c9e1', '2855cf81', '07f63486', '67cd2b66'], ((150, 125, 'section_header', 'text'),)
+    ),
+    '1966721d': [(150, 125, 'section_header', 'text'), (916, 329, 'section_header', 'text')],  # and the date
+    '395b941f': [(358, 236, 'section_header', 'text')],  # State Street: the kicker
+}
+# fmt: on
+
+
+def page_one(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
+    page = sheet.page
+    fixes = PAGE_ONE.get(_document(Path(page.name).name)[:8], []) if sheet is document[0] else []
+    lines = read_lines(page) if fixes else []
+    changed: Counter[str] = Counter()
+    for x, y, label, new in fixes:
+        under = [
+            b for b in page.boxes if b.label == label and b.rect[0] <= x <= b.rect[2] and b.rect[1] <= y <= b.rect[3]
+        ]
+        if not under:
+            continue
+        box = min(under, key=lambda b: (b.rect[2] - b.rect[0]) * (b.rect[3] - b.rect[1]))
+        if '+' in new:
+            first, rest = new.split('+')
+            if len(rows := _sheet_rows(sheet, box)) < 2:
+                continue
+            pad = TEXT_PAD * sheet.text.sx
+            _replace(page, lines, box, [_piece(box, rows[:1], pad, first), _piece(box, rows[1:], pad, rest)])
+            write_lines(page, lines)
+        else:
+            box.label, box.layer = new, 'FURNITURE' if new in ('page_header', 'page_footer') else 'BODY'
+        changed[f'page 1: {label} to {new.replace("+", " and ")}'] += 1
+    return changed
+
+
 def paragraphs(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
     page = sheet.page
     lines = read_lines(page)
 
-    def stacked(upper: Box, lower: Box) -> bool:
+    def line(box: Box, last: bool) -> float:
+        """The height of the box's last (or first) line of text; of the box, if it has no text layer."""
+        rows = _sheet_rows(sheet, box)
+        return _height(rows[-1 if last else 0]) if rows else box.rect[3] - box.rect[1]
+
+    def stacked(upper: Box, lower: Box, reach: float | None = None) -> bool:
         """Whether ``lower`` sits right under ``upper`` as the next line of its block: a page header's, footer's or
         footnote's (not past a marker that starts a new one: 'Source:', 'Note:', '*', a footnote number, a bullet),
-        or an author's lines. Nothing lies between them: two paragraphs set a header or a paragraph apart are not."""
+        or an author's lines: lined up on the left (a header's or footer's also on the right, or centred), at most
+        STACK_GAP of a line apart (or ``reach``). Nothing lies between them: two paragraphs set a header or a
+        paragraph apart are not."""
         gap = lower.rect[1] - upper.rect[3]
-        shorter = min(upper.rect[3] - upper.rect[1], lower.rect[3] - lower.rect[1])
+        (ux0, uy0, ux1, uy1), (lx0, ly0, lx1, ly1) = upper.rect, lower.rect
+        aligned = abs(ux0 - lx0) <= MOVE or (
+            upper.label in ('page_header', 'page_footer')
+            and min(abs(ux1 - lx1), abs(ux0 + ux1 - lx0 - lx1) / 2) <= MOVE
+        )
         return (
             upper.label == lower.label in {*BLOCKS, 'text'}
             and not (lower.label == 'footnote' and MARKER.match(lower.text))
             and upper.layer == lower.layer
-            and abs(upper.rect[0] - lower.rect[0]) <= MOVE
-            and -POINT_SLACK <= gap <= STACK_GAP * shorter
+            and aligned
+            and -POINT_SLACK <= gap <= (STACK_GAP * min(ux1 - ux0, uy1 - uy0, ly1 - ly0) if reach is None else reach)
+            and (reach is not None or gap <= STACK_GAP * min(line(upper, True), line(lower, False)))  # slow: last
             and not any(
                 box is not upper
                 and box is not lower
@@ -1076,23 +1338,29 @@ def paragraphs(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
 
     def continues(upper: Box, lower: Box) -> bool:
         """Whether ``lower`` is merged into ``upper``: the next line of a page header's, footer's or footnote's block
-        (a title and its date), or an author's contact line. Pictures are never merged."""
-        return stacked(upper, lower) and (upper.label in BLOCKS or bool(CONTACT.match(lower.text)))
+        (a title and its date), but not the next author; an author's contact line; or an author's entity or location
+        line, as far under them as their lines are apart. Pictures are never merged."""
+        author = CONTACT.search(upper.text)
+        if upper.label in BLOCKS:
+            return stacked(upper, lower) and not (
+                author and CONTACT.search(lower.text) and not CONTACT.match(lower.text)
+            )
+        if CONTACT.match(lower.text):
+            return stacked(upper, lower)
+        if not author or len(lower.text) > ENTITY or CONTACT.search(lower.text) or upper.label != lower.label:
+            return False
+        gaps = _gaps(_sheet_rows(sheet, upper))
+        return bool(gaps) and stacked(upper, lower, ENTITY_GAP * max(gaps))
 
     merged = 0
     while pair := next(((a, b) for a in page.boxes for b in page.boxes if a is not b and continues(a, b)), None):
-        upper, lower = pair
-        x0, y0, x1, _ = upper.rect
-        upper.rect = (min(x0, lower.rect[0]), y0, max(x1, lower.rect[2]), lower.rect[3])
-        upper.text = f'{upper.text} {lower.text}'
-        page.boxes.remove(lower)
-        page.image.remove(lower.element)
-        for _, boxes in lines:
-            boxes[:] = [upper if box is lower else box for box in boxes]
+        _merge(page, lines, *pair)
         merged += 1
     moved = 0
     order = next((boxes for line, boxes in lines if line.get('label') == 'reading_order'), [])
     for upper in sorted(page.boxes, key=lambda box: box.rect[1]):
+        if upper.label in ('page_header', 'page_footer'):
+            continue  # furniture-order reads those
         lower = next((b for b in page.boxes if b is not upper and stacked(upper, b)), None)
         if lower in order and upper in order and order.index(lower) != order.index(upper) + 1:
             order.remove(lower)
@@ -1122,8 +1390,14 @@ def _main(page: Page) -> tuple[float, float] | None:
 
 def _pieces(sheet: Sheet, zone: Rect, blank: Sequence[Rect]) -> list[Rect]:
     """The separate marks of ink in the zone, outside the ``blank`` rectangles: rows of ink split at blank bands,
-    each split at blank gutters, so that marks set apart (BNP's logo and its tagline) are never one."""
+    each split at blank gutters, so that marks set apart (BNP's logo and its tagline) are never one. Rules (lines of
+    ink wider than MARK_WIDTH of the page) are left out, so that a mark over a rule (BofA's) stands apart."""
+    from PIL import ImageDraw
+
     ink = _ink(sheet, zone, blank)
+    for y in range(ink.height):
+        if ink.crop((0, y, ink.width, y + 1)).histogram()[255] > MARK_WIDTH * sheet.page.width:
+            ImageDraw.Draw(ink).line((0, y, ink.width, y), fill=0)
     found = []
     for top, bottom in _spans(ink.getprojection()[1], MARK_GAP * sheet.page.height):
         row = ink.crop((0, top, ink.width, bottom))
@@ -1149,17 +1423,28 @@ def margin_marks(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
             continue
         for rect in _pieces(sheet, zone, near):
             x0, y0, x1, y1 = rect
-            if min(x1 - x0, y1 - y0) < MARK_SIZE or x1 - x0 > MARK_WIDTH * page.width:
+            if (
+                min(x1 - x0, y1 - y0) < MARK_SIZE / 2
+                or max(x1 - x0, y1 - y0) < MARK_SIZE
+                or x1 - x0 > MARK_WIDTH * page.width
+            ):
                 continue  # a rule, a speck, or a banner behind boxed text
             if any(x0 <= n[2] + 1 and n[0] - 1 <= x1 and y0 <= n[3] + 1 and n[1] - 1 <= y1 for n in near):
                 continue  # what is left of a boxed thing: a badge behind a page number, a photo's edge
             if x0 <= zone[0] + 1 or y0 <= zone[1] + 1 or x1 >= zone[2] - 1 or y1 >= zone[3] - 1:
                 continue  # cut off by the zone's edge: a stripe bleeding off the page, or running into the body
+            mask = _ink(sheet, rect)
+            if mask.histogram()[255] > SOLID * mask.width * mask.height:
+                continue  # a solid bar (over a caption, under a page), not a mark
             rect = (x0 - PAD, y0 - PAD, x1 + PAD, y1 + PAD)
             if len(re.findall(r'[A-Za-z]', sheet.text.text_in(rect))) >= 3:  # selectable text: a header or footer
                 label = 'page_header' if header else 'page_footer'
                 _new_box(page, label, rect, 'FURNITURE')
                 changed[f'unboxed text in the margin boxed as a {label}'] += 1
+            elif _type_line(page, rect):
+                label = 'page_header' if header else 'page_footer'
+                _new_box(page, label, rect, 'FURNITURE')
+                changed[f'unboxed line of type with no text layer in the margin boxed as a {label}'] += 1
             else:
                 _new_box(page, 'picture', rect, 'FURNITURE', 'LOGO')
                 changed['unboxed mark in the margin boxed as a logo'] += 1
@@ -1315,12 +1600,281 @@ def reading_order_orphans(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
     return _count('box missing from the reading order put in its place', len(missing))
 
 
+def _author_cuts(rows: Sequence[Row], mails: list[int]) -> set[int]:
+    """Where each author after the first starts: blocks of one size, each with one e-mail and starting with no contact,
+    after at most one line over them all with no contact (a desk or legal entity); else as far above each e-mail as the first author's
+    (lines left over between two authors, an entity's, a box of their own), or failing that at the widest gap before
+    a line that does not start with a contact."""
+    for lead in (0, 1):
+        size, rest = divmod(len(rows) - lead, len(mails))
+        starts = range(lead, len(rows), size or 1)
+        if (
+            size
+            and not rest
+            and not (lead and CONTACT.search(rows[0].text))
+            and all(sum(start <= m < start + size for m in mails) == 1 for start in starts)
+            and not any(CONTACT.match(rows[start].text) for start in starts)
+        ):
+            return set(starts) - {0}
+    cuts: set[int] = set()
+    offset = mails[0]  # how far the first author's e-mail is below their name
+    trailing = None  # how many lines (an entity) follow the first author's e-mail
+    for a, b in itertools.pairwise(mails):
+        start = b - offset
+        if not a < start or CONTACT.match(rows[start].text):  # not laid out like the first: at the widest gap
+            starts = [j for j in range(a + 1, b + 1) if not CONTACT.match(rows[j].text)]
+            if not starts:
+                continue
+            start = max(starts, key=lambda j: (rows[j].rect[1] - rows[j - 1].rect[3], j))
+        trailing = start - a - 1 if trailing is None else trailing
+        cuts |= {start, min(start, a + 1 + trailing)}  # lines left between two authors (an entity) on their own
+    return cuts
+
+
+def split_authors(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
+    page = sheet.page
+    lines = read_lines(page)
+    changed = 0
+    for box in [b for b in page.boxes if b.label in ('text', 'page_header', 'page_footer', 'table')]:
+        rows = _sheet_rows(sheet, box) if len(EMAIL.findall(box.text)) >= 2 else ()
+        if not rows or any(len(row.text) > AUTHOR_ROW or len(EMAIL.findall(row.text)) > 1 for row in rows):
+            continue  # prose that names e-mails, or authors side by side
+        mails = [i for i, row in enumerate(rows) if EMAIL.search(row.text)]
+        cuts = _author_cuts(rows, mails)
+        if cuts:
+            _split(sheet, lines, box, rows, cuts, 'text' if box.label == 'table' else None)
+            changed += 1
+    if changed:
+        write_lines(page, lines)
+    return _count('box of several authors (or an author table) split into one box per author', changed)
+
+
+def split_blocks(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
+    page = sheet.page
+    lines = read_lines(page)
+    changed: Counter[str] = Counter()
+    for box in [b for b in page.boxes if b.label in ('page_footer', 'footnote') and not _watermark(b)]:
+        rows = _sheet_rows(sheet, box) if box.rect[2] - box.rect[0] > box.rect[3] - box.rect[1] else ()  # not vertical
+        gaps = _gaps(rows)
+        usual = sorted(gaps)[(len(gaps) - 1) // 2] if gaps else 0.0
+        numbers = [int(m.group(1)) if (m := NOTE_NUMBER.match(row.text)) else None for row in rows]
+        cuts = []
+        for j in range(1, len(rows)):
+            paragraph = len(gaps) > 1 and gaps[j - 1] > max(
+                PARAGRAPH_GAP * max(_height(rows[j - 1]), _height(rows[j])), PARAGRAPH * usual
+            )
+            note = box.label == 'footnote' and bool(
+                NEW_NOTE.match(rows[j].text) or (numbers[j] is not None and numbers[j] - 1 in numbers[:j])
+            )
+            if paragraph or note:
+                cuts.append(j)
+        if cuts:
+            _split(sheet, lines, box, rows, cuts)
+            changed[f'{box.label} of several paragraphs or notes split into one box each'] += 1
+    if changed:
+        write_lines(page, lines)
+    return changed
+
+
+def text_marks(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
+    page = sheet.page
+    if (main := _main(page)) is None:
+        return Counter()
+    changed = 0
+    for box in page.boxes:
+        above, below = box.rect[3] <= main[0] + POINT_SLACK, box.rect[1] >= main[1] - POINT_SLACK
+        if (
+            box.label != 'picture'
+            or _attribute(box, 'type') != 'LOGO'
+            or not (above or below)
+            or not WORDS.match(box.text)
+        ):
+            continue
+        box.label, box.layer = 'page_header' if above else 'page_footer', 'FURNITURE'
+        box.element.remove(box.element.find("attribute[@name='type']"))
+        changed += 1
+    return _count('bank mark with a text layer, above or below the main content, to a page header or footer', changed)
+
+
+def photos(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
+    if sheet.image is None:
+        return Counter()
+    changed = 0
+    for box in sheet.page.boxes:
+        if box.label != 'picture' or box.layer != 'FURNITURE' or _attribute(box, 'type') != 'LOGO':
+            continue
+        if len(_same_place(box, document)) >= MARK_PAGES:
+            continue  # a bank's mark, repeated (BNP's, in a gradient)
+        pixels = _page_image(sheet.image).crop(tuple(round(value) for value in box.rect)).histogram()
+        if sum(count >= PHOTO_SHARE * sum(pixels) for count in pixels) >= PHOTO_LEVELS:
+            _set_attribute(box, 'type', 'OTHER')
+            changed += 1
+    return _count('photo (an author headshot) typed OTHER, not LOGO', changed)
+
+
+def bar_titles(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
+    page = sheet.page
+    lines = read_lines(page)
+    captioned = {pair[0] for line, boxes in lines if line.get('label') == 'to_caption' and (pair := _link(boxes))}
+    charts = [box for box in _body_pictures(page) if _attribute(box, 'type') in FIGURES]
+    changed = 0
+    for title in [box for box in page.boxes if box.label == 'section_header' and box.layer == 'BODY']:
+        under = [  # charts: a heading over a table is a section's (an appendix's data tables)
+            box
+            for box in charts
+            if _across(title, box)
+            and -POINT_SLACK <= box.rect[1] - title.rect[3] <= TITLE_GAP * page.height
+            and _clear(page, title.rect[3], box.rect[1], *box.rect[::2])
+        ]
+        if not under or any(box in captioned or _caption_above(page, box) for box in under):
+            continue
+        title.label = 'caption'
+        for box in under:
+            _add_link(page, 'to_caption', box, title)
+        changed += 1
+    return _count('section header titling the chart or table under it (no figure caption) to its caption', changed)
+
+
+def caption_subtitles(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
+    page = sheet.page
+    lines = read_lines(page)
+    changed = 0
+    for box in [b for b in page.boxes if b.label == 'caption' and CAPTION.match(b.text.strip())]:
+        rows = _sheet_rows(sheet, box)
+        plain = next((j for j in range(1, len(rows)) if all(row.bold <= PLAIN_ROW for row in rows[j:])), None)
+        if plain is None or rows[0].bold < BOLD_ROW:
+            continue
+        _split(sheet, lines, box, rows, [plain])
+        changed += 1
+    if changed:
+        write_lines(page, lines)
+    return _count("plain subtitle under a bold 'Exhibit N' title cut out of its caption", changed)
+
+
+def list_items(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
+    page = sheet.page
+    lines = read_lines(page)
+    changed: Counter[str] = Counter()
+    for box in page.boxes:
+        if box.label == 'text' and box.layer == 'BODY' and NUMBERED_ITEM.match(box.text):
+            box.label = 'list_item'
+            changed['numbered paragraph to a list item'] += 1
+
+    def continues(item: Box, lower: Box) -> bool:
+        """Whether ``lower`` carries on the list item above it: unmarked, indented under its bullet (more than MOVE,
+        at most INDENT), at most CONTINUATION lines below it, with nothing between."""
+        gap = lower.rect[1] - item.rect[3]
+        if not (
+            item.label == 'list_item'
+            and lower.label in ('text', 'list_item')
+            and lower.layer == 'BODY'
+            and not ITEM.match(lower.text)
+            and item.rect[0] + MOVE < lower.rect[0] <= item.rect[0] + INDENT * page.width
+            and -POINT_SLACK <= gap <= CONTINUATION * (lower.rect[3] - lower.rect[1])
+        ):
+            return False
+        rows = _sheet_rows(sheet, lower)
+        return gap <= CONTINUATION * (_height(rows[0]) if rows else lower.rect[3] - lower.rect[1]) and _clear(
+            page, item.rect[3] - POINT_SLACK, lower.rect[1] + POINT_SLACK, *lower.rect[::2]
+        )
+
+    while pair := next(((a, b) for a in page.boxes for b in page.boxes if a is not b and continues(a, b)), None):
+        _merge(page, lines, *pair)
+        changed['continuation of a list item merged into it'] += 1
+    if changed:
+        write_lines(page, lines)
+    return changed
+
+
+def _merge(page: Page, lines: list[Line], upper: Box, lower: Box) -> None:
+    """Merge ``lower`` into ``upper``: one box over both, in ``upper``'s place on every line."""
+    upper.rect = (
+        min(upper.rect[0], lower.rect[0]),
+        min(upper.rect[1], lower.rect[1]),
+        max(upper.rect[2], lower.rect[2]),
+        max(upper.rect[3], lower.rect[3]),
+    )
+    upper.text = f'{upper.text} {lower.text}'
+    page.boxes.remove(lower)
+    page.image.remove(lower.element)
+    for _, boxes in lines:
+        boxes[:] = [upper if box is lower else box for box in boxes]
+
+
+def _shape(text: str) -> str:
+    """A dated heading's shape, its dates' words and numbers blanked ('Week of April 13-17' -> 'week of %m 0-0'), to
+    match it with others; '' if it holds no weekday or month."""
+    shape = re.sub(rf'\b({WEEKDAYS})\b', '%d', text.lower().strip())
+    shape = re.sub(rf'\b({MONTHS})\b\.?', '%m', shape)
+    shape = re.sub(r'\d+', '0', shape)
+    return shape if '%' in shape else ''
+
+
+def lead_ins(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
+    headed = {_shape(box.text) for other in document for box in other.page.boxes if box.label == 'section_header'}
+    changed: Counter[str] = Counter()
+    for box in sheet.page.boxes:
+        if box.label != 'text' or box.layer != 'BODY' or len(_sheet_rows(sheet, box)) > 1 or ITEM.match(box.text):
+            continue
+        if len(box.text) <= LEAD_IN and box.text.rstrip().endswith(':'):
+            changed["lead-in line ending in ':' to a section header"] += 1
+        elif (shape := _shape(box.text)) and shape in headed:
+            changed['dated heading shaped like a section header of its document to one'] += 1
+        else:
+            continue
+        box.label = 'section_header'
+    return changed
+
+
+def furniture_order(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
+    page = sheet.page
+    lines = read_lines(page)
+    order = next((boxes for line, boxes in lines if line.get('label') == 'reading_order'), None)
+    if not order:
+        return Counter()
+    main = _main(page)
+
+    def zone(box: Box) -> int:
+        """0 for the header, 1 for the body, 2 for the footer."""
+        if box.label in ('page_header', 'page_footer'):
+            return 0 if box.label == 'page_header' else 2
+        if box.label == 'picture' and box.layer == 'FURNITURE' and main:
+            return 0 if box.rect[3] <= main[0] + POINT_SLACK else 2 if box.rect[1] >= main[1] - POINT_SLACK else 1
+        return 1
+
+    def printed(boxes: list[Box]) -> list[Box]:
+        """Down each column, then across, as _xy_order reads a page footer."""
+        return [unit.members[0] for unit in _xy_order([Unit([box]) for box in boxes], columns_first=True)]
+
+    zones = [[box for box in order if zone(box) == which] for which in range(3)]
+    ordered = [*printed(zones[0]), *zones[1], *printed(zones[2])]
+    if ordered == order:
+        return Counter()
+    order[:] = ordered
+    write_lines(page, lines)
+    return _count("page's headers read first and footers last, each down its columns and across", 1)
+
+
+def reading_order_last(sheet: Sheet, document: list[Sheet]) -> Counter[str]:
+    image = sheet.page.image
+    lines = [child for child in image if child.tag == 'polyline']
+    orders = [line for line in lines if line.get('label') == 'reading_order']
+    if not orders or lines[-len(orders) :] == orders:
+        return Counter()
+    for line in orders:
+        image.remove(line)
+        image.append(line)
+    return _count('reading-order line moved after the caption and footnote links', 1)
+
+
 REVISIONS: dict[str, Revision] = {
     'hidden-boxes': hidden_boxes,
     'watermarks': watermarks,
     'duplicate-boxes': duplicate_boxes,
     'table-pictures': table_pictures,
     'chart-tables': chart_tables,
+    'split-authors': split_authors,
+    'split-blocks': split_blocks,
     'furniture-zones': furniture_zones,
     'repeated-labels': repeated_labels,
     'empty-headers': empty_headers,
@@ -1330,16 +1884,25 @@ REVISIONS: dict[str, Revision] = {
     'non-figure-pictures': non_figure_pictures,
     'split-charts': split_charts,
     'brand-marks': brand_marks,
+    'text-marks': text_marks,
+    'photos': photos,
+    'bar-titles': bar_titles,
+    'caption-subtitles': caption_subtitles,
     'chart-titles': chart_titles,
     'tight-pictures': tight_pictures,
     'tight-text': tight_text,
+    'page-one': page_one,
     'paragraphs': paragraphs,
+    'list-items': list_items,
+    'lead-ins': lead_ins,
     'panel-subcaptions': panel_subcaptions,
     'figure-links': figure_links,
     'page-footnotes': page_footnotes,
     'column-links': column_links,
     'margin-logos': margin_logos,
     'reading-order-orphans': reading_order_orphans,
+    'furniture-order': furniture_order,
     'link-order': link_order,
     'flat-levels': flat_levels,
+    'reading-order-last': reading_order_last,
 }

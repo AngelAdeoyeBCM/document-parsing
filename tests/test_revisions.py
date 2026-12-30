@@ -10,10 +10,13 @@ from annotation import revisions
 from annotation.corrections import Box, Page, _point_on, _points
 from annotation.revisions import (
     Revision,
+    Row,
     Sheet,
     _attribute,
     _link,
+    bar_titles,
     brand_marks,
+    caption_subtitles,
     chart_tables,
     chart_titles,
     column_links,
@@ -22,21 +25,30 @@ from annotation.revisions import (
     figure_links,
     figure_types,
     flat_levels,
+    furniture_order,
     furniture_zones,
     hidden_boxes,
+    lead_ins,
     link_order,
+    list_items,
     margin_logos,
     margin_marks,
     non_figure_pictures,
     notes_to_footnotes,
     page_footnotes,
+    page_one,
     panel_subcaptions,
     paragraphs,
+    photos,
     read_lines,
+    reading_order_last,
     reading_order_orphans,
     repeated_labels,
+    split_authors,
+    split_blocks,
     split_charts,
     table_pictures,
+    text_marks,
     tight_pictures,
     tight_text,
     watermarks,
@@ -104,9 +116,11 @@ def test_brand_marks_become_furniture_logos_drawn_as_on_the_other_pages() -> Non
     for sheet in document[:2]:
         _box(sheet, 'picture', (40, 20, 200, 60), layer='FURNITURE', type='LOGO')
     sheet = document[2]
-    mark = _box(sheet, 'page_header', (42, 22, 198, 58), 'J.P.Morgan')
+    mark = _box(sheet, 'page_header', (42, 22, 198, 58), 'M')  # no text layer: a logo
     body = _box(sheet, 'text', (40, 300, 700, 400), 'Body')
     _line(sheet, 'reading_order', mark, body)
+    for other in document:
+        _box(other, 'page_header', (600, 22, 700, 58), 'J P M O R G A N')  # a word: stays a header (text-marks)
 
     assert _twice(brand_marks, sheet, document) == 1
     assert (mark.label, mark.layer, _attribute(mark, 'type'), mark.rect) == (
@@ -294,10 +308,11 @@ def test_empty_headers_become_logos_but_not_page_numbers_or_words() -> None:
     mark = _box(sheet, 'page_header', (50, 20, 300, 45), 'M', 'FURNITURE')
     country = _box(sheet, 'page_header', (400, 20, 450, 45), 'US', 'FURNITURE')
     number = _box(sheet, 'page_footer', (700, 960, 720, 975), '17', 'FURNITURE')
+    line = _box(sheet, 'page_header', (50, 60, 200, 70), '', 'FURNITURE')  # a line of type with no text layer
 
     assert _twice(empty_headers, sheet) == 1
     assert (mark.label, mark.layer, _attribute(mark, 'type')) == ('picture', 'FURNITURE', 'LOGO')
-    assert (country.label, number.label) == ('page_header', 'page_footer')
+    assert (country.label, number.label, line.label) == ('page_header', 'page_footer', 'page_header')
 
 
 def test_link_order_puts_a_charts_captions_and_footnotes_in_reading_order() -> None:
@@ -402,6 +417,7 @@ def test_furniture_zones_label_by_where_a_box_sits_against_the_main_content() ->
     document = [_sheet(page=page) for page in (1, 2, 3)]
     for sheet in document[1:]:
         _box(sheet, 'page_header', (50, 20, 400, 40), 'Global Markets Strategy')
+        _box(sheet, 'page_header', (450, 20, 750, 60), 'Jane Doe jane@bank.com')
         _box(sheet, 'text', (50, 200, 750, 600), 'Body')
     sheet = document[0]
     running = _box(sheet, 'text', (50, 20, 400, 40), 'Global Markets Strategy')  # body text, but a running header
@@ -448,15 +464,28 @@ def test_chart_titles_fold_a_subtitle_set_well_clear_over_blank_paper(tmp_path: 
 
 
 def test_margin_marks_box_each_unboxed_mark_on_its_own(tmp_path: Path) -> None:
+    from PIL import Image, ImageDraw
+
     logo, tagline, footer = (50, 20, 150, 60), (600, 30, 750, 50), (50, 950, 300, 965)
-    sheet = _sheet(_image(tmp_path, logo, tagline, footer, (50, 120, 750, 800), (0, 990, 800, 993)))
+    image = Image.open(_image(tmp_path, (50, 120, 750, 800), (0, 990, 800, 993), (400, 900, 600, 910)))  # bar: no mark
+    for mark in (logo, tagline, footer):
+        ImageDraw.Draw(image).rectangle(mark, outline=0, width=3)  # marks are drawn lines, not solid ink
+    ImageDraw.Draw(image).rectangle((300, 30, 450, 36), outline=0, width=2)  # a line of type with no text layer
+    image.save(tmp_path / 'page.png')
+    sheet = _sheet(tmp_path / 'page.png')
     sheet = replace(sheet, text=SimpleNamespace(text_in=lambda rect: 'Global Research' if rect[1] > 900 else ''))
     _box(sheet, 'text', (50, 100, 750, 800), 'Body')
 
-    assert _twice(margin_marks, sheet) == 3
+    assert _twice(margin_marks, sheet) == 4
     added = [(box.label, box.layer, _attribute(box, 'type')) for box in sheet.page.boxes[1:]]
-    assert added == [('picture', 'FURNITURE', 'LOGO')] * 2 + [('page_footer', 'FURNITURE', None)]
-    assert [box.rect for box in sheet.page.boxes[1:]] == [(48, 18, 153, 63), (598, 28, 753, 53), (48, 948, 303, 968)]
+    logo = ('picture', 'FURNITURE', 'LOGO')
+    assert added == [logo, ('page_header', 'FURNITURE', None), logo, ('page_footer', 'FURNITURE', None)]
+    assert [box.rect for box in sheet.page.boxes[1:]] == [
+        (48, 18, 153, 63),
+        (298, 28, 453, 39),
+        (598, 28, 753, 53),
+        (48, 948, 303, 968),
+    ]
 
 
 def test_notes_to_footnotes_finds_sources_and_a_charts_notes() -> None:
@@ -601,3 +630,234 @@ def test_split_charts_cuts_a_grid_of_charts_but_not_a_chart_from_its_title(tmp_p
         (x0, y0, x1 + 1, y1 + 1) for x0, y0, x1, y1 in grid
     ]
     assert four not in sheet.page.boxes and {one, legended} <= set(sheet.page.boxes)
+
+
+def _text(monkeypatch, sheet: Sheet, *rows: tuple[Rect, str, float]) -> Sheet:
+    """The sheet with a text layer of these lines (rectangle, text, bold share)."""
+    found = [Row(*row) for row in rows]
+
+    def inside(text, rect: Rect) -> tuple[Row, ...]:
+        x0, y0, x1, y1 = rect
+        return tuple(
+            r for r in found if x0 <= (r.rect[0] + r.rect[2]) / 2 <= x1 and y0 <= (r.rect[1] + r.rect[3]) / 2 <= y1
+        )
+
+    monkeypatch.setattr(revisions, '_rows', inside)
+    return replace(sheet, text=SimpleNamespace(sx=1.0))
+
+
+def test_split_authors_gives_each_author_a_box(monkeypatch) -> None:
+    sheet = _text(
+        monkeypatch,
+        _sheet(),
+        ((50, 20, 250, 34), 'Jane Doe AC (1-212) 834-0000', 0.0),
+        ((50, 38, 250, 52), 'jane.doe@bank.com', 0.0),
+        ((50, 56, 250, 70), 'Bank Securities LLC', 0.0),
+        ((50, 78, 250, 92), 'John Roe (1-212) 834-0001', 0.0),
+        ((50, 96, 250, 110), 'john.roe@bank.com', 0.0),
+        ((50, 114, 250, 128), 'Bank Securities LLC', 0.0),
+    )
+    block = _box(sheet, 'page_header', (48, 18, 252, 130), 'Jane Doe jane.doe@bank.com John Roe john.roe@bank.com')
+    body = _box(sheet, 'text', (50, 300, 700, 400), 'Body')
+    _line(sheet, 'reading_order', block, body)
+
+    assert _twice(split_authors, sheet) == 1
+    jane, john = sheet.page.boxes[:2]
+    assert (jane.label, jane.rect, john.rect) == ('page_header', (49, 19, 251, 71), (49, 77, 251, 129))
+    assert _lines(sheet, 'reading_order') == [[jane, john, body]]
+
+
+def test_split_blocks_cut_notes_at_their_markers_and_footers_at_paragraphs(monkeypatch) -> None:
+    sheet = _text(
+        monkeypatch,
+        _sheet(),
+        ((50, 600, 500, 610), '© 2025 Bank Inc. No redistribution', 0.0),
+        ((50, 612, 300, 622), 'Source: Bank Research', 0.0),
+        ((50, 900, 700, 910), 'See page 9 for analyst certification', 0.0),
+        ((50, 912, 700, 922), 'and important disclosures.', 0.0),
+        ((50, 940, 300, 950), 'Completed: 1 May 2026', 0.0),
+    )
+    chart = _box(sheet, 'picture', (50, 300, 500, 590), type='CHART')
+    notes = _box(sheet, 'footnote', (49, 599, 501, 623), '© 2025 Bank Inc. No redistribution Source: Bank Research')
+    footer = _box(sheet, 'page_footer', (49, 899, 701, 951), 'See page 9 ... Completed: 1 May 2026', 'FURNITURE')
+    _line(sheet, 'reading_order', chart, notes, footer)
+    _line(sheet, 'to_footnote', chart, notes)
+
+    assert _twice(split_blocks, sheet) == 2
+    copyright, source, disclosure, completed = sheet.page.boxes[1:]
+    assert (copyright.text, source.text) == ('© 2025 Bank Inc. No redistribution', 'Source: Bank Research')
+    assert (disclosure.rect, completed.rect) == ((49, 899, 701, 923), (49, 939, 301, 951))
+    assert _lines(sheet, 'reading_order') == [[chart, copyright, source, disclosure, completed]]
+    assert sorted(boxes[1].text for boxes in _lines(sheet, 'to_footnote')) == sorted([copyright.text, source.text])
+
+
+def test_text_marks_make_marks_with_words_page_headers() -> None:
+    sheet = _sheet()
+    word = _box(sheet, 'picture', (50, 20, 200, 50), 'J P M O R G A N', 'FURNITURE', 'LOGO')
+    emblem = _box(sheet, 'picture', (600, 20, 650, 50), 'M', 'FURNITURE', 'LOGO')
+    badge = _box(sheet, 'picture', (600, 300, 700, 350), 'Idea', 'FURNITURE', 'LOGO')  # level with the body
+    _box(sheet, 'text', (50, 100, 550, 900), 'Body')
+
+    assert _twice(text_marks, sheet) == 1
+    assert (word.label, word.layer, _attribute(word, 'type')) == ('page_header', 'FURNITURE', None)
+    assert (emblem.label, badge.label) == ('picture', 'picture')
+
+
+def test_photos_are_typed_other(tmp_path: Path) -> None:
+    from PIL import Image
+
+    image = Image.new('L', (800, 1000), 255)
+    image.paste(Image.linear_gradient('L').resize((100, 100)), (50, 50))  # a photo: every grey
+    image.save(tmp_path / 'page.png')
+    sheet = _sheet(tmp_path / 'page.png')
+    photo = _box(sheet, 'picture', (50, 50, 150, 150), layer='FURNITURE', type='LOGO')
+    logo = _box(sheet, 'picture', (400, 50, 500, 150), layer='FURNITURE', type='LOGO')  # blank: one grey
+
+    assert _twice(photos, sheet) == 1
+    assert (_attribute(photo, 'type'), _attribute(logo, 'type')) == ('OTHER', 'LOGO')
+
+
+def test_bar_titles_caption_a_chart_with_no_caption_of_its_own() -> None:
+    sheet = _sheet()
+    bar = _box(sheet, 'section_header', (50, 100, 300, 115), 'Eurozone')
+    chart = _box(sheet, 'picture', (50, 120, 380, 300), type='CHART')
+    caption = _box(sheet, 'caption', (420, 100, 750, 115), 'Figure 1: Spreads')
+    heading = _box(sheet, 'section_header', (420, 120, 750, 135), 'Spreads')
+    other = _box(sheet, 'picture', (420, 140, 750, 300), type='CHART')
+    _line(sheet, 'to_caption', other, caption)  # the chart has its caption
+
+    assert _twice(bar_titles, sheet) == 1
+    assert (bar.label, heading.label) == ('caption', 'section_header')
+    assert _lines(sheet, 'to_caption') == [[other, caption], [chart, bar]]
+
+
+def test_caption_subtitles_cut_a_plain_subtitle_out_of_a_bold_caption(monkeypatch) -> None:
+    sheet = _text(
+        monkeypatch,
+        _sheet(),
+        ((50, 100, 600, 112), 'Exhibit 1: Large banks could see downside', 1.0),
+        ((50, 114, 500, 126), 'EPS impact from a +120bp increase', 0.0),
+        ((50, 400, 600, 412), 'Exhibit 2: Bold title', 1.0),
+        ((50, 414, 600, 426), 'wrapping onto a second bold line', 0.95),
+    )
+    caption = _box(sheet, 'caption', (49, 99, 601, 127), 'Exhibit 1: Large banks could see downside EPS impact')
+    chart = _box(sheet, 'picture', (50, 130, 600, 380), type='CHART')
+    whole = _box(sheet, 'caption', (49, 399, 601, 427), 'Exhibit 2: Bold title wrapping onto a second bold line')
+    _line(sheet, 'reading_order', caption, chart, whole)
+    _line(sheet, 'to_caption', chart, caption)
+
+    assert _twice(caption_subtitles, sheet) == 1
+    title, subtitle = sheet.page.boxes[:2]
+    assert (title.text, subtitle.text, subtitle.label) == (
+        'Exhibit 1: Large banks could see downside',
+        'EPS impact from a +120bp increase',
+        'caption',
+    )
+    assert sorted(boxes[1].text for boxes in _lines(sheet, 'to_caption')) == [subtitle.text, title.text]
+    assert whole in sheet.page.boxes
+
+
+def test_list_items_number_paragraphs_and_take_in_their_continuations() -> None:
+    sheet = _sheet()
+    numbered = _box(sheet, 'text', (60, 100, 700, 140), '1) Margins expand as costs fall')
+    item = _box(sheet, 'list_item', (60, 200, 700, 240), '• Rates: we stay long')
+    more = _box(sheet, 'text', (75, 250, 700, 290), 'We also add a steepener.')  # indented under it
+    after = _box(sheet, 'text', (40, 300, 700, 340), 'Turning to FX, ...')  # back at the margin
+    _line(sheet, 'reading_order', numbered, item, more, after)
+
+    assert _twice(list_items, sheet) == 2
+    assert (numbered.label, item.rect, item.text) == (
+        'list_item',
+        (60, 200, 700, 290),
+        '• Rates: we stay long We also add a steepener.',
+    )
+    assert sheet.page.boxes == [numbered, item, after]
+    assert _lines(sheet, 'reading_order') == [[numbered, item, after]]
+
+
+def test_lead_ins_make_lead_in_lines_and_dated_headings_section_headers() -> None:
+    sheet = _sheet()
+    lead = _box(sheet, 'text', (50, 100, 300, 115), 'Key findings:')
+    day = _box(sheet, 'text', (50, 200, 300, 215), 'Thursday 21 May')
+    _box(sheet, 'section_header', (50, 300, 300, 315), 'Monday 18 May')
+    body = _box(sheet, 'text', (50, 400, 700, 500), 'Markets rallied on Monday 18 May.')
+
+    assert _twice(lead_ins, sheet) == 2
+    assert (lead.label, day.label, body.label) == ('section_header', 'section_header', 'text')
+
+
+def test_furniture_order_reads_headers_first_and_footers_last() -> None:
+    sheet = _sheet()
+    footer = _box(sheet, 'page_footer', (50, 950, 700, 970), 'See page 9 for analyst certification', 'FURNITURE')
+    body = _box(sheet, 'text', (50, 100, 500, 900), 'Body')
+    side = _box(sheet, 'text', (550, 100, 750, 400), 'Jane Doe jane@bank.com')
+    title = _box(sheet, 'page_header', (500, 20, 750, 35), 'Global Markets Strategy')
+    logo = _box(sheet, 'picture', (50, 20, 200, 60), layer='FURNITURE', type='LOGO')
+    _line(sheet, 'reading_order', footer, body, title, side, logo)
+
+    assert _twice(furniture_order, sheet) == 1
+    assert _lines(sheet, 'reading_order') == [[logo, title, body, side, footer]]
+
+
+def test_furniture_zones_make_one_off_author_blocks_and_contents_lists_body() -> None:
+    sheet = _sheet()
+    _box(sheet, 'section_header', (50, 100, 600, 130), 'Title')
+    team = _box(sheet, 'page_footer', (50, 900, 300, 960), 'Jane Doe +44 20 1234 5678 jane@bank.com', 'FURNITURE')
+    contents = _box(sheet, 'document_index', (600, 20, 750, 60), 'Contents 1 Outlook 3', 'FURNITURE')
+    _box(sheet, 'text', (50, 200, 550, 850), 'Body')
+
+    assert _twice(furniture_zones, sheet) == 2
+    assert [(box.label, box.layer) for box in (team, contents)] == [('text', 'BODY'), ('document_index', 'BODY')]
+
+
+def test_paragraphs_keep_stacked_authors_apart_but_merge_an_entity_line(monkeypatch) -> None:
+    sheet = _text(
+        monkeypatch,
+        _sheet(),
+        ((50, 20, 250, 34), 'Jane Doe (1-212) 834-0000', 0.0),
+        ((50, 38, 250, 52), 'jane.doe@bank.com', 0.0),
+        ((50, 60, 250, 74), 'John Roe (1-212) 834-0001', 0.0),
+        ((800, 500, 900, 512), 'Ann Poe', 0.0),
+        ((800, 524, 900, 536), 'ann.poe@bank.com', 0.0),
+        ((800, 545, 900, 557), 'BCI, US', 0.0),
+    )
+    jane = _box(sheet, 'page_header', (49, 19, 251, 53), 'Jane Doe (1-212) 834-0000 jane.doe@bank.com')
+    john = _box(sheet, 'page_header', (49, 59, 251, 75), 'John Roe (1-212) 834-0001')
+    ann = _box(sheet, 'text', (799, 499, 901, 537), 'Ann Poe ann.poe@bank.com')
+    where = _box(sheet, 'text', (799, 544, 901, 558), 'BCI, US')
+
+    assert _twice(paragraphs, sheet) == 1
+    assert sheet.page.boxes == [jane, john, ann]
+    assert (ann.rect, ann.text) == ((799, 499, 901, 558), 'Ann Poe ann.poe@bank.com BCI, US')
+    assert where not in sheet.page.boxes
+
+
+def test_reading_order_last_puts_the_reading_order_line_after_the_links() -> None:
+    sheet = _sheet()
+    caption = _box(sheet, 'caption', (50, 100, 700, 115), 'Figure 1: Spreads')
+    chart = _box(sheet, 'picture', (50, 120, 700, 400), type='CHART')
+    _line(sheet, 'reading_order', caption, chart)
+    _line(sheet, 'to_caption', chart, caption)  # drawn after it, as figure-links does
+
+    assert _twice(reading_order_last, sheet) == 1
+    assert [line.get('label') for line in sheet.page.image.findall('polyline')] == ['to_caption', 'reading_order']
+
+
+def test_page_one_relabels_the_listed_boxes_and_cuts_a_kicker_off_its_title(monkeypatch) -> None:
+    sheet = _text(
+        monkeypatch, _sheet(), ((50, 100, 300, 110), 'WEEKLY KICKSTART', 0.0), ((50, 130, 250, 160), 'Quality', 0.0)
+    )
+    series = _box(sheet, 'section_header', (50, 20, 300, 40), 'FX Markets Weekly')
+    title = _box(sheet, 'text', (50, 50, 300, 70), 'Heavy metal')
+    both = _box(sheet, 'section_header', (50, 100, 300, 160), 'WEEKLY KICKSTART Quality')
+    _line(sheet, 'reading_order', series, title, both)
+    fixes = [(100, 30, 'section_header', 'text'), (100, 60, 'text', 'section_header')]
+    monkeypatch.setitem(revisions.PAGE_ONE, 'ab', [*fixes, (100, 120, 'section_header', 'text+section_header')])
+
+    assert _twice(page_one, sheet) == 3
+    assert (series.label, title.label) == ('text', 'section_header')
+    assert [(b.label, b.text) for b in _lines(sheet, 'reading_order')[0][2:]] == [
+        ('text', 'WEEKLY KICKSTART'),
+        ('section_header', 'Quality'),
+    ]
+    assert page_one(_sheet(page=2), [sheet, _sheet(page=2)]) == Counter()

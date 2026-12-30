@@ -1,0 +1,75 @@
+# Stage 1.3: Heron fine-tuned on the gold, scored out of fold against the layout presets.
+#   uv run training run configs/training/heron_cv.yaml                         # train first (GPU box)
+#   uv run python -m experiments run configs/experiments/stage_1_3.yaml E1     # parse with each trial's fold models
+#   uv run python -m experiments log configs/experiments/stage_1_3.yaml E1     # score, compare, log
+# `layout_checkpoint: <trial folder>` parses each document with the model of the fold that held it out, so no row
+# is scored on gold its model trained on. The trial folders are those `training run ... --list` prints; a changed
+# training config gives new folders, so update the variants with it.
+stage: '1.3'
+title: Fine-tuned layout model
+aim: >-
+  Find out whether fine-tuning Docling's Heron layout model on our annotated research PDFs labels blocks better than
+  the off-the-shelf presets: more body text kept, less footnote, caption and chart text leaking into it, and tighter
+  chart boundaries. Everything else is held at B0.
+hypothesis: >-
+  The presets' largest errors (footnotes and sources read as body text, captions and chart text leaking in) come from
+  layouts unlike their training data, so a few hundred gold pages are enough for the fine-tuned model to beat
+  heron_default on layout F1 and body leak without losing body text.
+conclusion: ''
+targets:
+  B: Pre-cleaning (non-body text removed before serialization)
+  C: Body text (what the serializer keeps, the end result)
+headline: [layout.f1, body.f1, body.loss, body.leak]
+base_config: configs/docling_b0.yaml      # B0: heron_default, Docling defaults except do_ocr=false
+references: [configs/pypdf_default.yaml]
+output: outputs/stage_1_3
+configs: configs/stage_1_3
+split: screen
+strata: data/strata.csv
+
+metrics:
+  layout.f1:
+    label: Layout F1
+    target: B
+    better: higher
+    gold: true
+    description: Mean over labels of box F1 against the gold boxes (same label, IoU ≥ 0.5).
+    why: Whether blocks get the right label, which decides what the serializer keeps.
+  layout.f1.picture: {label: Picture F1, target: B, better: higher, gold: true, description: Box F1 of pictures (IoU ≥ 0.5)., why: "Chart boundaries, the annotation's focus."}
+  layout.f1.footnote: {label: Footnote F1, target: B, better: higher, gold: true, description: Box F1 of footnotes (IoU ≥ 0.5)., why: Footnotes and sources are the largest leak into the body under the presets.}
+  layout.f1.caption: {label: Caption F1, target: B, better: higher, gold: true, description: Box F1 of captions (IoU ≥ 0.5)., why: Captions interrupt sentences when read inline.}
+  layout.leak_from.footnote: {label: Leak from footnotes, target: B, gold: true, description: Share of body output words that are gold footnote text., why: Which kind of non-body text makes up the body's leak.}
+  layout.leak_from.caption: {label: Leak from captions, target: B, gold: true, description: Share of body output words that are gold caption text., why: Which kind of non-body text makes up the body's leak.}
+  layout.leak_from.picture: {label: Leak from pictures, target: B, gold: true, description: Share of body output words that are gold text inside pictures., why: Which kind of non-body text makes up the body's leak.}
+  body.f1: {label: Body F1, target: C, better: higher, gold: true, description: Word F1 of the body output against the gold body text., why: The end result.}
+  body.loss: {label: Loss rate, target: C, gold: true, description: Share of gold body words missing from the body output., why: Body text removed by mistake.}
+  body.leak: {label: Leak rate, target: C, gold: true, description: Share of body output words not in the gold body text., why: How much of what we would chunk is not body text.}
+
+experiments:
+  - id: E1
+    title: Fine-tuned Heron
+    control: base
+    pipeline_stage: Layout
+    target: B, C
+    question: Does Heron fine-tuned on the gold (scored out of fold) label blocks better than heron_default and egret_xlarge?
+    notes: >-
+      Each trial is one learning rate of configs/training/heron_cv.yaml; its rows are parsed by 5 fold models, each
+      on the documents it never trained on. The trials are picked on the same folds that score them, so the best
+      trial's gain is a little optimistic.
+    variants:
+      egret_xlarge: {layout_model: layout_egret_xlarge}
+      ft_lr2e-5: {layout_checkpoint: outputs/training/heron_cv/lr=2e-05_5cfd8a}
+      ft_lr5e-5: {layout_checkpoint: outputs/training/heron_cv/lr=5e-05_3a5400}
+      ft_lr1e-4: {layout_checkpoint: outputs/training/heron_cv/lr=0.0001_848d1f}
+    metrics:
+      - layout.f1
+      - layout.f1.picture
+      - layout.f1.footnote
+      - layout.f1.caption
+      - layout.leak_from.footnote
+      - layout.leak_from.caption
+      - layout.leak_from.picture
+      - body.leak
+      - body.loss
+      - seconds_per_page
+    winner: null
