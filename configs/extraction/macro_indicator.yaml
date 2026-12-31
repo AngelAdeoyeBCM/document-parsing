@@ -1,0 +1,72 @@
+# Entity type: macro_indicator. A published statistic with a release (test: "does it have
+# a release date?"); the abstract quantity it measures is macro_variable. A data release
+# ("Friday's payrolls") is tagged here, not as an event.
+# Labels are families shared with macro_variable.yaml under the same keys. Keep the keys of
+# the two files identical (a test enforces it); display names differ because they share
+# one label set.
+#
+# All extraction tasks are merged into one GLiNER2 label set (merge_extraction), so every
+# active display name must be unique across configs/extraction/. Definitions and boundary
+# rules: configs/TAXONOMY.md. Length budget: ~20 words per description.
+version: "1"
+
+id: macro_indicator
+type: extraction
+
+threshold: 0.5
+
+labels:
+  activity:
+    name: activity indicator
+    description: >-
+      A published activity statistic, such as GDP, industrial production, retail
+      sales, a PMI or the Tankan.
+    threshold: null
+    status: active
+
+  prices:
+    name: price indicator
+    description: >-
+      A published price statistic, such as US CPI, core PCE, PPI or euro area HICP.
+    threshold: null
+    status: active
+
+  labour:
+    name: labour market indicator
+    description: >-
+      A published labour statistic, such as nonfarm payrolls, the unemployment rate,
+      jobless claims or JOLTS.
+    threshold: null
+    status: active
+
+  external:
+    name: external sector indicator
+    description: >-
+      A published external statistic, such as monthly trade data, the current
+      account release, TIC data or FX reserves.
+    threshold: null
+    status: active
+
+  fiscal:
+    name: fiscal indicator
+    description: >-
+      A published fiscal statistic, such as the monthly treasury statement or
+      public sector borrowing data.
+    threshold: null
+    status: active
+
+  monetary_financial:
+    name: monetary or financial indicator
+    description: >-
+      A published monetary or financial statistic, such as M2, bank lending data,
+      the SLOOS or a financial conditions index.
+    threshold: null
+    status: active
+
+  housing:
+    name: housing indicator
+    description: >-
+      A published housing statistic, such as Case-Shiller, housing starts, building
+      permits or existing home sales.
+    threshold: null
+    status: active

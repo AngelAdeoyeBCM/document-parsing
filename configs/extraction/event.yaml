@@ -1,0 +1,68 @@
+# Entity type: event. A dated occurrence. Data releases are not events: they are tagged as
+# macro_indicator ("Friday's payrolls"). A standing measure is a policy, a dated action an event.
+#
+# All extraction tasks are merged into one GLiNER2 label set (merge_extraction), so every
+# active display name must be unique across configs/extraction/. Definitions and boundary
+# rules: configs/TAXONOMY.md. Length budget: ~20 words per description.
+version: "1"
+
+id: event
+type: extraction
+
+threshold: 0.5
+
+labels:
+  policy_meeting:
+    name: policy meeting or decision
+    description: >-
+      A dated policy meeting, decision or announcement, such as the FOMC meeting,
+      a June hike or the April tariff announcement.
+    threshold: null
+    status: active
+
+  election:
+    name: election
+    description: >-
+      An election, referendum, leadership contest or change of government, such as
+      the US election.
+    threshold: null
+    status: active
+
+  conflict:
+    name: armed conflict
+    description: >-
+      A war, military action, attack or armed confrontation, such as the Ukraine war.
+    threshold: null
+    status: active
+
+  crisis:
+    name: financial crisis
+    description: >-
+      A financial, banking, debt or market crisis, default or failure, such as the
+      SVB collapse or the GFC.
+    threshold: null
+    status: active
+
+  disaster_pandemic:
+    name: disaster or pandemic
+    description: >-
+      A natural disaster, extreme weather event, pandemic or industrial accident,
+      such as Covid or a hurricane.
+    threshold: null
+    status: active
+
+  corporate:
+    name: corporate event
+    description: >-
+      An earnings release, merger, acquisition, IPO or other corporate action, such
+      as Q3 earnings.
+    threshold: null
+    status: active
+
+  summit_negotiation:
+    name: summit or negotiation
+    description: >-
+      A summit, diplomatic meeting, trade negotiation or treaty signing, such as
+      the G20 summit.
+    threshold: null
+    status: active

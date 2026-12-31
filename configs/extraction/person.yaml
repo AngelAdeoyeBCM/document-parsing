@@ -1,0 +1,51 @@
+# Entity type: person. Each label is a person subtype; the type is this task's id.
+#
+# All extraction tasks are merged into one GLiNER2 label set (merge_extraction), so every
+# active display name must be unique across configs/extraction/. Definitions and boundary
+# rules: configs/TAXONOMY.md. Length budget: ~20 words per description, since every
+# description is encoded with every chunk.
+version: "1"
+
+id: person
+type: extraction
+
+threshold: 0.5
+
+labels:
+  central_bank_official:
+    name: central bank official
+    description: >-
+      Name of a central bank governor, board member or policymaker, such as Powell
+      or Lagarde. Name only, no title.
+    threshold: null
+    status: active
+
+  government_official:
+    name: government official
+    description: >-
+      Name of an elected politician, minister, candidate, party leader or appointed
+      government official. Name only, no title.
+    threshold: null
+    status: active
+
+  executive:
+    name: business executive
+    description: >-
+      Name of a chief executive, board member or senior manager of a company or
+      financial institution.
+    threshold: null
+    status: active
+
+  analyst:
+    name: analyst
+    description: >-
+      Name of an economist, strategist or analyst producing research or forecasts.
+    threshold: null
+    status: active
+
+  other:
+    name: other person
+    description: >-
+      Name of any other individual. Not a role or title without a name.
+    threshold: null
+    status: active

@@ -1,0 +1,65 @@
+# Entity type: instrument. Labels are asset classes, so a document's asset class is a
+# salience-weighted rollup of these labels: asset_class = f(label) is a lookup.
+# Product form (cash, future, swap, option, NDF, index) is not a label; post-processing
+# derives it from a lexicon as an attribute of the span.
+#
+# Spans are the whole noun phrase naming the priced thing, including tenor and measure
+# ("10y UST yields", "EUR/USD vol", "HY spreads"); generic references count.
+#
+# All extraction tasks are merged into one GLiNER2 label set (merge_extraction), so every
+# active display name must be unique across configs/extraction/. Definitions and boundary
+# rules: configs/TAXONOMY.md. Length budget: ~20 words per description.
+version: "1"
+
+id: instrument
+type: extraction
+
+threshold: 0.5
+
+labels:
+  rates:
+    name: interest rate instrument
+    description: >-
+      Government bonds or bills, swaps, OIS or rate futures, specific or generic,
+      such as 10y USTs, Bunds or 2s10s.
+    threshold: null
+    status: active
+
+  credit:
+    name: credit instrument
+    description: >-
+      Corporate or EM hard-currency bonds, CDS, credit indices or loans, such as HY,
+      IG spreads, CDX or bank AT1s.
+    threshold: null
+    status: active
+
+  equity:
+    name: equity instrument
+    description: >-
+      Stocks, equity indices or equity baskets, such as AAPL, the S&P 500, Nikkei
+      or bank stocks.
+    threshold: null
+    status: active
+
+  fx:
+    name: currency
+    description: >-
+      A currency or currency pair as a traded asset, such as the yen, USD, EUR/USD
+      or EM FX.
+    threshold: null
+    status: active
+
+  commodity:
+    name: commodity
+    description: >-
+      An energy, metal or agricultural commodity or its benchmark, such as oil,
+      Brent, gold, copper or wheat.
+    threshold: null
+    status: active
+
+  crypto:
+    name: crypto
+    description: >-
+      A cryptocurrency, stablecoin or tokenised asset, such as bitcoin or ether.
+    threshold: null
+    status: active

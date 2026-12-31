@@ -1,0 +1,86 @@
+# Sublabels of the `sector` entity type: the 11 GICS sectors.
+# DRAFT: contents to be agreed in the sublabel review.
+#
+# A sublabel task classifies one extracted span in its context window; it never runs on
+# the whole document. The reference KB overrides it when the mention links to a known node.
+version: "1"
+
+id: sector_type
+type: classification
+parent: sector
+
+multi_label: false
+threshold: 0.5
+
+name: Sector
+prompt: >-
+  The GICS sector the industry belongs to.
+
+labels:
+  energy:
+    name: Energy
+    description: >-
+      Oil, gas and coal producers, refiners, and energy equipment and services.
+    status: active
+
+  materials:
+    name: Materials
+    description: >-
+      Chemicals, metals and mining, construction materials, packaging and paper.
+    status: active
+
+  industrials:
+    name: Industrials
+    description: >-
+      Capital goods, aerospace and defence, machinery, transport and business services.
+    status: active
+
+  consumer_discretionary:
+    name: Consumer discretionary
+    description: >-
+      Autos, retail, leisure, hotels, apparel and household durables.
+    status: active
+
+  consumer_staples:
+    name: Consumer staples
+    description: >-
+      Food, beverages, tobacco, household products and staples retail.
+    status: active
+
+  health_care:
+    name: Health care
+    description: >-
+      Pharmaceuticals, biotechnology, medical devices and health-care services.
+    status: active
+
+  financials:
+    name: Financials
+    description: >-
+      Banks, insurers, asset managers, exchanges and other financial services.
+    status: active
+
+  information_technology:
+    name: Information technology
+    description: >-
+      Software, IT services, hardware and semiconductors.
+    status: active
+
+  communication_services:
+    name: Communication services
+    description: >-
+      Telecoms, media, entertainment and interactive internet platforms.
+    status: active
+
+  utilities:
+    name: Utilities
+    description: >-
+      Electric, gas and water utilities and independent power producers.
+    status: active
+
+  real_estate:
+    name: Real estate
+    description: >-
+      REITs, property developers and real-estate management and services.
+    status: active
+
+examples: []

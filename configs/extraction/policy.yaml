@@ -1,0 +1,61 @@
+# Entity type: policy. A standing policy, programme, tool or measure set by an authority.
+# A dated action ("a June hike", "the April tariff announcement") is an event, not a policy.
+#
+# All extraction tasks are merged into one GLiNER2 label set (merge_extraction), so every
+# active display name must be unique across configs/extraction/. Definitions and boundary
+# rules: configs/TAXONOMY.md. Length budget: ~20 words per description.
+version: "1"
+
+id: policy
+type: extraction
+
+threshold: 0.5
+
+labels:
+  monetary:
+    name: monetary policy tool
+    description: >-
+      A policy rate or central-bank programme, such as the fed funds rate, Bank Rate,
+      QT, YCC, TLTRO or forward guidance.
+    threshold: null
+    status: active
+
+  fiscal:
+    name: fiscal measure
+    description: >-
+      A budget, tax, spending programme, subsidy or fiscal rule, such as the
+      Inflation Reduction Act or the debt brake.
+    threshold: null
+    status: active
+
+  trade:
+    name: trade measure
+    description: >-
+      A standing tariff, quota, export control or trade agreement, such as Section
+      301 tariffs or USMCA.
+    threshold: null
+    status: active
+
+  regulatory:
+    name: regulatory rule
+    description: >-
+      A financial or industry regulation or framework, such as Basel III, MiFID II
+      or the SLR.
+    threshold: null
+    status: active
+
+  industrial_energy:
+    name: industrial or energy policy
+    description: >-
+      An industrial, energy or climate programme, such as the CHIPS Act, REPowerEU
+      or Made in China 2025.
+    threshold: null
+    status: active
+
+  sanctions:
+    name: sanctions measure
+    description: >-
+      A financial or trade sanction, asset freeze or price cap, such as the Russian
+      oil price cap.
+    threshold: null
+    status: active

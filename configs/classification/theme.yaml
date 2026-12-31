@@ -1,0 +1,238 @@
+# Themes taxonomy for financial research.
+#
+# A theme is what a chunk is *about*; entities are what it *mentions*. Themes run per
+# chunk; document-level themes are a salience-weighted aggregate of chunk themes.
+# Each theme has a `group` for two-level filtering (see configs/TAXONOMY.md).
+#
+# Status:
+#   active: Available for new document tags.
+#   deprecated: Retained for historical tags; not assigned to new documents.
+#   pending: Proposed entry awaiting validation.
+#
+# Theme keys are stable identifiers. Do not change them when renaming a theme.
+#
+# Length budget: GLiNER2 encodes the prompt, every description and every example
+# alongside each text chunk. Keep descriptions to ~15 words, examples to <=4.
+# Example labels are keys; SchemaBuilder maps them to display names.
+version: "2"
+
+id: theme
+type: classification
+
+multi_label: true
+threshold: 0.8
+
+name: Theme
+prompt: >-
+  Themes that are a main subject of the research.
+
+labels:
+  # --- macro -----------------------------------------------------------------
+  growth:
+    name: Growth
+    description: >-
+      GDP, output, consumption, investment, PMIs, and the growth or
+      recession outlook.
+    status: active
+    group: macro
+
+  inflation:
+    name: Inflation
+    description: >-
+      CPI and PPI, price pressures, inflation expectations,
+      disinflation, and deflation.
+    status: active
+    group: macro
+
+  labour_market:
+    name: Labour market
+    description: >-
+      Payrolls, unemployment, hiring, vacancies, participation,
+      and wage growth.
+    status: active
+    group: macro
+
+  external_balance:
+    name: External balance
+    description: >-
+      Trade balance, current account, balance of payments,
+      external financing needs, and FX reserves.
+    status: active
+    group: macro
+
+  housing:
+    name: Housing and property
+    description: >-
+      House prices, mortgages, construction, property developers,
+      and commercial real estate.
+    status: active
+    group: macro
+
+  # --- policy ----------------------------------------------------------------
+  central_bank_policy:
+    name: Central bank policy
+    description: >-
+      Policy-rate decisions and expectations, forward guidance,
+      QE, QT, and central-bank balance sheets.
+    status: active
+    group: policy
+
+  fiscal_policy:
+    name: Fiscal policy
+    description: >-
+      Government spending, taxes, budgets, deficits, stimulus,
+      and public debt.
+    status: active
+    group: policy
+
+  trade_policy:
+    name: Trade policy
+    description: >-
+      Tariffs, trade agreements, import or export restrictions,
+      and protectionism.
+    status: active
+    group: policy
+
+  regulation:
+    name: Regulation
+    description: >-
+      New or changing rules, supervision, enforcement, and legal frameworks
+      for firms or financial markets.
+    status: active
+    group: policy
+
+  # --- political -------------------------------------------------------------
+  politics:
+    name: Politics
+    description: >-
+      Elections, leadership changes, coalitions, legislation,
+      and political stability.
+    status: active
+    group: political
+
+  geopolitics:
+    name: Geopolitics
+    description: >-
+      War, diplomacy, sanctions, strategic rivalry, and geopolitical risk.
+    status: active
+    group: political
+
+  # --- markets ---------------------------------------------------------------
+  capital_flows:
+    name: Capital flows
+    description: >-
+      Fund subscriptions and redemptions, cross-border portfolio and direct
+      investment, positioning and flow data.
+    status: active
+    group: markets
+
+  liquidity:
+    name: Liquidity
+    description: >-
+      Market depth, bid-ask spreads, funding availability, collateral,
+      repo, and short-term financing stress.
+    status: active
+    group: markets
+
+  volatility:
+    name: Volatility
+    description: >-
+      Realised and implied volatility, skew, option-implied
+      distributions, and volatility pricing.
+    status: active
+    group: markets
+
+  valuation:
+    name: Valuation
+    description: >-
+      Fair value, relative value, multiples, risk premia,
+      and whether assets look cheap or expensive.
+    status: active
+    group: markets
+
+  supply_issuance:
+    name: Supply and issuance
+    description: >-
+      Bond or equity issuance, auctions, financing calendars,
+      and net supply.
+    status: active
+    group: markets
+
+  # --- credit ----------------------------------------------------------------
+  sovereign_credit:
+    name: Sovereign credit
+    description: >-
+      Sovereign ratings, default risk, debt restructuring,
+      and sovereign debt distress.
+    status: active
+    group: credit
+
+  corporate_credit:
+    name: Corporate credit
+    description: >-
+      Issuer ratings, leverage, covenants, refinancing,
+      corporate default risk, and restructuring.
+    status: active
+    group: credit
+
+  financial_stability:
+    name: Financial stability
+    description: >-
+      Banking-system stress, systemic risk, contagion,
+      and financial-sector resilience.
+    status: active
+    group: credit
+
+  # --- corporate -------------------------------------------------------------
+  corporate:
+    name: Corporate developments
+    description: >-
+      Earnings, operating results, guidance, M&A, buybacks,
+      and other corporate actions.
+    status: active
+    group: corporate
+
+  # --- structural ------------------------------------------------------------
+  climate:
+    name: Climate
+    description: >-
+      Climate policy, transition and physical risk, decarbonisation,
+      and carbon pricing.
+    status: active
+    group: structural
+
+  technology:
+    name: Technology
+    description: >-
+      AI, automation, semiconductors, and digital adoption
+      and infrastructure.
+    status: active
+    group: structural
+
+  commodity_supply:
+    name: Commodity supply and demand
+    description: >-
+      Production, OPEC+ decisions, inventories, supply disruptions,
+      and commodity supply-demand balances.
+    status: active
+    group: structural
+
+  # --- deprecated: document format or method, not subject ---------------------
+  # Candidates for a later document_type classifier.
+  economic_data:
+    name: Economic data
+    description: >-
+      Data calendars, data revisions, and reviews spanning several
+      indicators.
+    status: deprecated
+
+  technical:
+    name: Technical analysis
+    description: >-
+      Chart patterns, momentum, trend indicators, trading signals,
+      and support or resistance levels.
+    status: deprecated
+
+
+# Few-shot examples lowered precision for this task in testing; descriptions alone scored better.
+examples: []

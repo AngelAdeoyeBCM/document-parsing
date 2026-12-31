@@ -1,0 +1,72 @@
+# Entity type: macro_variable. An abstract economy-wide quantity, not a published series
+# (that is macro_indicator: test "does it have a release date?").
+# Labels are families shared with macro_indicator.yaml under the same keys, so that
+# Indicator -measures-> Variable stays within one family. Keep the keys of the two files
+# identical (a test enforces it); display names differ because they share one label set.
+#
+# All extraction tasks are merged into one GLiNER2 label set (merge_extraction), so every
+# active display name must be unique across configs/extraction/. Definitions and boundary
+# rules: configs/TAXONOMY.md. Length budget: ~20 words per description.
+version: "1"
+
+id: macro_variable
+type: extraction
+
+threshold: 0.5
+
+labels:
+  activity:
+    name: activity variable
+    description: >-
+      An abstract measure of economic activity, such as growth, output, consumption,
+      investment or the output gap. Not a published statistic.
+    threshold: null
+    status: active
+
+  prices:
+    name: price variable
+    description: >-
+      An abstract price concept, such as inflation, core inflation, wage-price
+      dynamics or inflation expectations. Not a published statistic.
+    threshold: null
+    status: active
+
+  labour:
+    name: labour market variable
+    description: >-
+      An abstract labour market concept, such as employment, unemployment, wages
+      or labour supply. Not a published statistic.
+    threshold: null
+    status: active
+
+  external:
+    name: external sector variable
+    description: >-
+      An abstract external-sector concept, such as the trade balance, current
+      account, terms of trade or capital flows.
+    threshold: null
+    status: active
+
+  fiscal:
+    name: fiscal variable
+    description: >-
+      An abstract fiscal concept, such as the deficit, public debt, government
+      spending or tax revenue.
+    threshold: null
+    status: active
+
+  monetary_financial:
+    name: monetary or financial variable
+    description: >-
+      An abstract monetary or financial concept, such as money supply, credit growth,
+      real rates, term premium or financial conditions.
+    threshold: null
+    status: active
+
+  housing:
+    name: housing variable
+    description: >-
+      An abstract housing concept, such as house prices, housing activity or
+      mortgage demand. Not a published statistic.
+    threshold: null
+    status: active

@@ -1,0 +1,101 @@
+# Entity type: organization. Each label is an organization subtype; the type is this task's id.
+#
+# All extraction tasks are merged into one GLiNER2 label set (merge_extraction), so every
+# active display name must be unique across configs/extraction/. Definitions and boundary
+# rules: configs/TAXONOMY.md. Length budget: ~20 words per description, since every
+# description is encoded with every chunk.
+version: "1"
+
+id: organization
+type: extraction
+
+threshold: 0.5
+
+labels:
+  central_bank:
+    name: central bank
+    description: >-
+      A named monetary authority, such as the Fed, ECB, BoJ or Copom.
+    threshold: null
+    status: active
+
+  government_body:
+    name: government body
+    description: >-
+      An explicitly named government, ministry, treasury or public agency. Not a
+      country name used for its government.
+    threshold: null
+    status: active
+
+  regulator:
+    name: regulator
+    description: >-
+      A named body with regulatory, supervisory or enforcement authority, such as
+      the SEC, FCA or PRA.
+    threshold: null
+    status: active
+
+  multilateral:
+    name: multilateral institution
+    description: >-
+      A named intergovernmental organization, such as the IMF, World Bank, OPEC,
+      BIS or European Commission.
+    threshold: null
+    status: active
+
+  bank:
+    name: bank
+    description: >-
+      A named commercial, investment or development bank or broker-dealer.
+    threshold: null
+    status: active
+
+  asset_manager:
+    name: asset manager
+    description: >-
+      A named asset manager, investment fund, pension fund, insurer or sovereign
+      wealth fund.
+    threshold: null
+    status: active
+
+  company:
+    name: company
+    description: >-
+      A named non-financial company, such as Apple, Shell or Toyota.
+    threshold: null
+    status: active
+
+  rating_agency:
+    name: credit rating agency
+    description: >-
+      A named credit rating agency, such as Moody's, S&P or Fitch.
+    threshold: null
+    status: active
+
+  exchange:
+    name: exchange
+    description: >-
+      A named operator of a stock, futures or commodity exchange or clearing house.
+    threshold: null
+    status: active
+
+  media:
+    name: media organization
+    description: >-
+      A named news agency, newspaper, broadcaster or market data vendor.
+    threshold: null
+    status: active
+
+  research_institute:
+    name: research institute
+    description: >-
+      A named think tank, university, survey provider or statistics office.
+    threshold: null
+    status: active
+
+  other:
+    name: other organization
+    description: >-
+      Any other named institution or formally constituted body.
+    threshold: null
+    status: active

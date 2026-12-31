@@ -1,0 +1,55 @@
+# Entity type: geography. Country and city names are always geography, even when they act
+# ("China retaliated", "Washington"); explicit bodies ("the Chinese government") are
+# organizations. Countries, blocs and groupings also link to the country reference table,
+# which drives the derived market coverage.
+#
+# All extraction tasks are merged into one GLiNER2 label set (merge_extraction), so every
+# active display name must be unique across configs/extraction/. Definitions and boundary
+# rules: configs/TAXONOMY.md. Length budget: ~20 words per description.
+version: "1"
+
+id: geography
+type: extraction
+
+threshold: 0.5
+
+labels:
+  country:
+    name: country
+    description: >-
+      A sovereign country, including when it stands for its government, such as
+      Japan, the US or China.
+    threshold: null
+    status: active
+
+  subnational:
+    name: city or subnational region
+    description: >-
+      A city, state, province or other place within a country, such as Texas,
+      Shenzhen or Washington.
+    threshold: null
+    status: active
+
+  region:
+    name: geographic region
+    description: >-
+      A region spanning several countries, such as Asia, Latin America, the Gulf
+      or the Middle East.
+    threshold: null
+    status: active
+
+  economic_bloc:
+    name: economic bloc
+    description: >-
+      An economic or monetary union of countries, such as the euro area, the EU,
+      ASEAN or Mercosur.
+    threshold: null
+    status: active
+
+  market_grouping:
+    name: market grouping
+    description: >-
+      Countries grouped by market or economic status, such as emerging markets,
+      DM, G10, G7 or frontier markets.
+    threshold: null
+    status: active
