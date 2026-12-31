@@ -15,6 +15,9 @@ PDF backend's ``load_page``, but Docling 2.153's threaded docling-parse backend 
 every document. ``load_page`` is given back: the document's pages are parsed once, in order, and kept. It also
 falls back to OCR for a page whose text it rates as poor, and that OCR (ocrmac) runs on macOS only, so on Linux the
 whole document was dropped from the gold. The PDF's own text is always used instead, as everywhere else here.
+
+The CVAT dataset builder counts documents from 1 but compares the count with the 0-based index range, so it
+silently dropped the document whose name sorts last; its range is shifted by one to match.
 """
 
 from __future__ import annotations
@@ -79,11 +82,24 @@ def _trust_text_layer() -> None:
     PagePreprocessingModel.rate_text_quality = lambda *_: 1.0  # type: ignore[method-assign,assignment]
 
 
+def _keep_last_document() -> None:
+    from docling_eval.dataset_builders.cvat_dataset_builder import CvatDatasetBuilder
+
+    indices = CvatDatasetBuilder.get_effective_indices
+
+    def one_based(self: CvatDatasetBuilder, total_items: int) -> tuple[int, int]:
+        begin, end = indices(self, total_items)
+        return begin + 1, end + 1
+
+    CvatDatasetBuilder.get_effective_indices = one_based  # type: ignore[method-assign]
+
+
 if __name__ == '__main__':
     _stub_removed_modules()
     _disable_ocr()
     _allow_load_page()
     _trust_text_layer()
+    _keep_last_document()
     from docling_eval.cli.main import app
 
     sys.argv[0] = 'docling-eval'

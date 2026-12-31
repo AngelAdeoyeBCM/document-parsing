@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
-from inventory import Inventory, PdfSource, StratifiedSampler, Stratum, build_dataset
+from inventory import Inventory, StratifiedSampler, Stratum, build_dataset
 from parsing.core import SERIALIZATIONS, serialize_document
 from parsing.parsers import available
 
@@ -34,6 +34,9 @@ def _arguments() -> argparse.ArgumentParser:
     run = commands.add_parser('run', help='parse documents with one experiment config')
     run.add_argument('config', type=Path)
     run.add_argument('--shard', default='0/1', help='i/n: process every n-th document starting at i')
+    run.add_argument(
+        '--no-build', action='store_true', help='read the inventory as it is, already built for this input'
+    )
     run.set_defaults(handler=_run)
 
     inventory = commands.add_parser('inventory', help='profile every PDF (pages, text-layer size)')
@@ -134,8 +137,9 @@ def _parsers(_: argparse.Namespace) -> int:
 def _run(args: argparse.Namespace) -> int:
     config = RunConfig.load(args.config)
     index, count = (int(part) for part in args.shard.split('/'))
-    inventory = Inventory(config.input.directory, config.input.directory / 'inventory.db')
-    corpus = _sources(inventory, config)
+    inventory = _inventory_of(config) if args.no_build else build_inventory(config)
+    corpus = inventory.sources(config.input.manifest)
+    corpus = corpus[: config.input.limit] if config.input.limit else corpus
     manifest = RunManifest(config.output)
     manifest.claim(config.settings)  # refuses a directory that holds another config's outputs
     done = manifest.completed()
@@ -188,9 +192,13 @@ def _log_strata(strata: Iterable[Stratum]) -> None:
         logger.info('  %-8s %s', name, ', '.join(f'{level} {count}' for level, count in sorted(counts.items())))
 
 
-def _sources(inventory: Inventory, config: RunConfig) -> list[PdfSource]:
-    spec = config.input
-    report = inventory.build(spec.manifest, triage=build_triage(config.triage) if config.triage else None)
+def _inventory_of(config: RunConfig) -> Inventory:
+    return Inventory(config.input.directory, config.input.directory / 'inventory.db')
+
+
+def build_inventory(config: RunConfig) -> Inventory:
+    """Bring the inventory of the config's input up to date with its manifest and triage."""
+    inventory = _inventory_of(config)
+    report = inventory.build(config.input.manifest, triage=build_triage(config.triage) if config.triage else None)
     logger.info('inventory: %s', report)
-    sources = inventory.sources(spec.manifest)
-    return sources[: spec.limit] if spec.limit else sources
+    return inventory

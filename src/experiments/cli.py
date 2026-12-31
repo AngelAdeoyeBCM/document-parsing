@@ -108,6 +108,7 @@ def _run(args: argparse.Namespace) -> int:
         raise SystemExit(f'no GPU has {args.min_free:.0%} of its memory free; pass --gpus or a lower --min-free')
     logs = spec.output / 'logs'
     logs.mkdir(parents=True, exist_ok=True)
+    _build_inventories(configs)
     queue: SimpleQueue[Path] = SimpleQueue()
     for config in configs:
         queue.put(config)
@@ -123,7 +124,7 @@ def _run(args: argparse.Namespace) -> int:
             log = logs / f'{config.stem}.log'
             logger.info('GPU %s: %s (log %s)', gpu, config, log)
             with open(log, 'a', encoding='utf-8') as handle:
-                command = [sys.executable, '-m', 'pipeline', 'run', str(config)]
+                command = [sys.executable, '-m', 'pipeline', 'run', str(config), '--no-build']
                 run = subprocess.run(command, check=False, env=env, stdout=handle, stderr=subprocess.STDOUT)
             code = run.returncode
             if code:
@@ -135,6 +136,19 @@ def _run(args: argparse.Namespace) -> int:
         list(pool.map(work, gpus))
     logger.info('%d of %d runs finished', len(configs) - len(failed), len(configs))
     return 1 if failed else 0
+
+
+def _build_inventories(configs: Sequence[Path]) -> None:
+    """Build each input's inventory once here, so the parallel runs only read it."""
+    from pipeline.cli import build_inventory
+    from pipeline.config import RunConfig
+
+    built = set()
+    for config in map(RunConfig.load, configs):
+        key = (config.input.directory, config.input.manifest, config.triage)
+        if key not in built:
+            built.add(key)
+            build_inventory(config)
 
 
 def _strata(args: argparse.Namespace) -> int:

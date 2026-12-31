@@ -89,8 +89,10 @@ class Inventory:
                 logger.warning('inventory: %s is missing', relative_path)
                 counts['missing'] += 1
                 continue
-            hash_id = self.store.file_hash(relative_path, stat.st_size, stat.st_mtime_ns) or file_hash(path)
-            self.store.set_file(relative_path, hash_id, stat.st_size, stat.st_mtime_ns)
+            hash_id = self.store.file_hash(relative_path, stat.st_size, stat.st_mtime_ns)
+            if hash_id is None:
+                hash_id = file_hash(path)
+                self.store.set_file(relative_path, hash_id, stat.st_size, stat.st_mtime_ns)
 
             status = self.store.status(hash_id, PROFILER_VERSION)
             if status is not None:

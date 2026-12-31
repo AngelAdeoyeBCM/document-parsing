@@ -68,7 +68,8 @@ class InventoryStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
 
     def connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.path)
+        # Parallel experiment runs share one inventory, so wait for the write lock rather than fail.
+        connection = sqlite3.connect(self.path, timeout=300)
         connection.execute('PRAGMA foreign_keys = ON')
         return connection
 
